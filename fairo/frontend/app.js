@@ -24,7 +24,12 @@ const inr = (n) => (Number.isFinite(n) ? "₹" + Math.round(n).toLocaleString("e
 const fmtW = (n) => (Number.isFinite(n) ? (n >= 0 ? "+" : "") + n.toFixed(4) : "—");
 const signPct = (p) => (p >= 0 ? "+" : "") + p.toFixed(0) + "%";
 const storageLabel = (s) => (s >= 1024 ? "1 TB" : s + " GB");
-const ageLabel = (a) => (a === 0 ? "Brand new" : a < 1 ? "6 months" : `${a % 1 ? a.toFixed(1) : a} year${a === 1 ? "" : "s"}`);
+const ageLabel = (a) => {
+  const months = Math.round(a * 12);
+  if (months === 0) return "Brand new";
+  if (a < 1) return `${months} month${months === 1 ? "" : "s"}`;
+  return `${a % 1 ? a.toFixed(1) : a} year${a === 1 ? "" : "s"}`;
+};
 
 // Every nth item, so a chart draws at most `max` dots and stays fast.
 const thin = (list, max) => (list.length <= max ? list : list.filter((_, i) => i % Math.ceil(list.length / max) === 0));
@@ -678,6 +683,13 @@ function renderChecker() {
     : "deep.html";
   $("cell-brand-name").hidden = !isOther();
   $("cell-new-price").hidden = !(isOther() && ds.hasNew);
+  // A phone from the list is as old as the time since its launch, so its age cannot be changed.
+  // Only "Other phone…" lets you set the age.
+  const launched = phoneMode() && phoneOf(input.model);
+  $("age").disabled = !!launched;
+  $("age").value = input.ageYears;
+  $("age-note").hidden = !launched;
+  if (launched) $("age-note").textContent = `Set by the launch date of the ${input.model}. To choose an age, pick "Other phone…".`;
   $("age-label").textContent = ageLabel(Math.round(input.ageYears * 10) / 10);
   $("age").setAttribute("aria-valuetext", ageLabel(input.ageYears));
   $("age").style.setProperty("--fill", (input.ageYears / 10) * 100 + "%");

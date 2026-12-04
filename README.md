@@ -66,6 +66,8 @@ fairo/
     style.css     all the styles for both pages
     app.js        all the code for the main page
     deep.js       the code for the Deep check page
+Fairo-pitch.pdf   the pitch deck
+Fairo-viva.pdf    viva guide: every function, every formula, likely questions
 GUIDE.md          full explainer for the mentors
 LEARN.md          start here: how the project works, step by step
 fairo/learn.html  the same, as a guided walkthrough with a voice
