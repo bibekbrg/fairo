@@ -68,6 +68,7 @@ fairo/
     sales.js        6,314 real Cashify prices
     update_prices.py  gets fresh prices from Cashify
   promo.html        the 75-second film, with music and a voice
+  voice.js          the film's narrator: one recorded voice track
 Fairo-pitch.pdf     the pitch deck
 Fairo-viva.pdf      viva guide: the ideas, every function, every formula, likely questions
 ```

@@ -80,6 +80,7 @@
   <script src="backend/data.js?v=40"></script>
   <script src="backend/model.js?v=40"></script>
   <script src="backend/sales.js?v=40"></script>
+  <script src="voice.js?v=41"></script>
   <script>
   // ===== Fairo: the film =====
   // A timeline of 9 scenes drawn on one canvas. Each scene draws itself from its own time "s",
@@ -540,6 +541,8 @@
   // Sounds are scheduled a little ahead of the film clock, so they stay in time.
   const Sound = (() => {
     let ac = null, master, bus, revIn, rev, noise, on = true;
+    // The narrator: one recorded track (voice.js) that plays from the film time, like a video's sound.
+    let voiceBuf = null, voiceSrc = null, voiceGain, voiceOn = true, syncT = 0, syncAt = 0;
     const BPM = 112, STEP = 60 / BPM / 4; // one 16th note, in seconds
 
     function init() {
@@ -559,7 +562,33 @@
       for (let c = 0; c < 2; c++) { const ch = ir.getChannelData(c); for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
       rev.buffer = ir;
       rev.connect(master);
+      voiceGain = ac.createGain(); voiceGain.gain.value = voiceOn ? 1.3 : 0; voiceGain.connect(master);
       freshBus();
+    }
+    // Turn the MP3 text in voice.js into sound as soon as the page opens, so it is ready before Play.
+    // A separate offline context can decode before any click. The sound it makes works in any context.
+    (function loadVoice() {
+      if (typeof VOICE_TRACK === "undefined" || !window.OfflineAudioContext) return;
+      const bytes = Uint8Array.from(atob(VOICE_TRACK.mp3), (c) => c.charCodeAt(0));
+      new OfflineAudioContext(1, 1, 24000).decodeAudioData(bytes.buffer).then((buf) => {
+        voiceBuf = buf;
+        if (ac) sync(syncT + (ac.currentTime - syncAt)); // Play was pressed before it was ready
+      }).catch(() => {});
+    })();
+    // Play the narrator from film time t, and make the music quieter during each sentence.
+    function startVoice(t) {
+      if (voiceSrc) { try { voiceSrc.stop(); } catch (e) { /* not started */ } voiceSrc.disconnect(); voiceSrc = null; }
+      if (!voiceBuf || !voiceOn || t >= voiceBuf.duration) return;
+      const now = ac.currentTime;
+      voiceSrc = ac.createBufferSource();
+      voiceSrc.buffer = voiceBuf;
+      voiceSrc.connect(voiceGain);
+      voiceSrc.start(now, t);
+      for (const [a, b] of VOICE_TRACK.lines) {
+        if (b <= t) continue;
+        bus.gain.setTargetAtTime(0.4, now + Math.max(0, a - t - 0.15), 0.08);
+        bus.gain.setTargetAtTime(1, now + (b - t), 0.3);
+      }
     }
     // A new bus after each skip, so sounds already scheduled for the old position are cut off.
     function freshBus() {
@@ -745,6 +774,8 @@
     let nextEv = 0, nextStep = 0;
     function sync(t) {
       freshBus();
+      syncT = t; syncAt = ac.currentTime;
+      startVoice(t);
       nextEv = events.findIndex((e) => e.time >= t);
       if (nextEv < 0) nextEv = events.length;
       nextStep = Math.ceil(t / STEP - 1e-6);
@@ -765,66 +796,12 @@
         if (ac) { master.gain.setTargetAtTime(on ? 0.7 : 0, ac.currentTime, 0.02); if (on) sync(t); }
         return on;
       },
-      // Make the music quieter while the narrator speaks.
-      duck(down) { if (ac && on) master.gain.setTargetAtTime(down ? 0.32 : 0.7, ac.currentTime, 0.15); },
-      get on() { return on; },
-    };
-  })();
-
-  // ---------- Voice: a narrator, from the browser's own speech voices. No audio files. ----------
-  // Each line starts at a film time, in the gaps between the big sound effects.
-  const Voice = (() => {
-    const lines = [
-      [0.3, "Riya wants to sell her phone."],
-      [2.6, "A shop offers her twenty-four thousand rupees."],
-      [8.0, "Is that fair? Most sellers can't tell. The shop can."],
-      [12.6, "Fairo learns from six thousand, three hundred real phone prices."],
-      [17.4, "Real prices. Not guesses."],
-      [21.5, "Each phone becomes sixteen numbers: brand, age, storage, condition, and its price when new."],
-      [30.4, "Then Fairo finds the price formula, two ways."],
-      [33.2, "The normal equation solves it in one step. Gradient descent takes seven hundred and sixty small steps."],
-      [39.4, "Same answer."],
-      [42.4, "Then we test it on twelve hundred phones it has never seen."],
-      [47.2, "Average error: eighteen percent."],
-      [50.5, "For Riya's phone, the fair price is about fifty-one thousand rupees."],
-      [56.4, "That offer is too low. Ask for at least thirty-two thousand."],
-      [61.3, "That's a gap of almost twenty-seven thousand rupees."],
-      [64.5, "Fairo shows you the gap before you say yes."],
-      [69.4, "Fairo. Know your price before you sell."],
-    ];
-    const ok = "speechSynthesis" in window;
-    let voice = null, on = true, next = 0, talking = 0, offline = false;
-    // The best English voice this browser has. Natural voices (Edge) first, then Google's (Chrome),
-    // then the voices built into the computer. Indian English first in each group.
-    // Natural and Google voices need the internet. Without it, only the built-in voices are used.
-    function pick() {
-      const vs = ok ? speechSynthesis.getVoices().filter((x) => /^en/i.test(x.lang) && (!offline || x.localService)) : [];
-      const rank = (x) => (/natural/i.test(x.name) ? 0 : /google/i.test(x.name) ? 3 : 6) + (/en-IN/i.test(x.lang) ? 0 : /en-GB/i.test(x.lang) ? 1 : 2);
-      voice = vs.sort((a, b) => rank(a) - rank(b))[0] || null;
-    }
-    if (ok) { pick(); speechSynthesis.addEventListener("voiceschanged", pick); }
-    function stop() { if (ok) speechSynthesis.cancel(); talking = 0; Sound.duck(false); }
-    function say(text) {
-      const u = new SpeechSynthesisUtterance(text);
-      if (voice) { u.voice = voice; u.lang = voice.lang; }
-      u.rate = 1.05;
-      u.onstart = () => { talking++; Sound.duck(true); };
-      u.onend = () => { talking = Math.max(0, talking - 1); if (!talking) Sound.duck(false); };
-      // An online voice failed: switch to a built-in voice and say the line again.
-      u.onerror = (e) => {
-        u.onend();
-        if (!offline && voice && !voice.localService && e.error !== "canceled" && e.error !== "interrupted") { offline = true; pick(); say(text); }
-      };
-      speechSynthesis.speak(u);
-    }
-    return {
-      // After a skip, carry on from the next line. A line that started a moment ago is spoken again.
-      sync(t) { stop(); next = lines.findIndex(([at]) => at >= t - 0.4); if (next < 0) next = lines.length; },
-      stop,
-      update(t) {
-        while (next < lines.length && lines[next][0] <= t) { const [, text] = lines[next++]; if (ok && on && Sound.on) say(text); }
+      toggleVoice(t) {
+        voiceOn = !voiceOn;
+        if (ac) { voiceGain.gain.setTargetAtTime(voiceOn ? 1.3 : 0, ac.currentTime, 0.02); sync(t); }
+        return voiceOn;
       },
-      toggle() { on = !on; if (!on) stop(); return on; },
+      get on() { return on; },
     };
   })();
 
@@ -842,22 +819,22 @@
     if (playing) {
       t += Math.min(0.1, (now - lastNow) / 1000);
       if (t >= total) {
-        if (loop) { t = 0; Sound.sync(0); Voice.sync(0); }
+        if (loop) { t = 0; Sound.sync(0); }
         else { t = total - 0.001; playing = false; } // the last chord rings out
       }
-      if (playing) { Sound.update(t, total); Voice.update(t); }
+      if (playing) Sound.update(t, total);
     }
     lastNow = now;
     render(t);
     ui();
     requestAnimationFrame(frame);
   }
-  function play() { if (t >= total - 0.01) t = 0; Sound.start(t); Voice.sync(t); playing = true; lastNow = performance.now(); }
-  function pause() { playing = false; Sound.pause(); Voice.stop(); }
+  function play() { if (t >= total - 0.01) t = 0; Sound.start(t); playing = true; lastNow = performance.now(); }
+  function pause() { playing = false; Sound.pause(); }
   function toggle() { playing ? pause() : play(); }
-  function seek(x) { t = clamp(x, 0, total - 0.001); Sound.sync(t); Voice.sync(t); }
-  function toggleSound() { const on = Sound.toggle(t); if (!on) Voice.stop(); $("sound").setAttribute("aria-pressed", on); $("sound").textContent = on ? "Sound on" : "Sound off"; }
-  function toggleVoice() { const on = Voice.toggle(); $("voice").setAttribute("aria-pressed", on); $("voice").textContent = on ? "Voice on" : "Voice off"; }
+  function seek(x) { t = clamp(x, 0, total - 0.001); Sound.sync(t); }
+  function toggleSound() { const on = Sound.toggle(t); $("sound").setAttribute("aria-pressed", on); $("sound").textContent = on ? "Sound on" : "Sound off"; }
+  function toggleVoice() { const on = Sound.toggleVoice(t); $("voice").setAttribute("aria-pressed", on); $("voice").textContent = on ? "Voice on" : "Voice off"; }
   function fullscreen() { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); }
 
   $("play-big").addEventListener("click", () => { $("start").hidden = true; t = 0; play(); });
