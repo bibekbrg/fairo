@@ -70,7 +70,6 @@ fairo/
   promo.html        the 75-second film, with music and a voice
   voice.js          the film's narrator: one recorded voice track
 Fairo-pitch.pdf     the pitch deck
-Fairo-viva.pdf      viva guide: the ideas, every function, every formula, likely questions
 ```
 
 ## Built with
