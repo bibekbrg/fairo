@@ -2,6 +2,8 @@
 
 **Is that phone offer fair?** Fairo tells you what your used phone is really worth, and whether the offer you got is fair.
 
+**Try it:** https://bibekbrg.github.io/fairo/
+
 Built by Team Alpha Coders for the FAST Batch Entrance Hackathon, problem statement 9.
 
 ## What it does
