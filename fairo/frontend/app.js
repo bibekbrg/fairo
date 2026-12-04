@@ -692,16 +692,20 @@ function renderChecker() {
     return;
   }
   // A real shop quote for this exact phone, when the data has one. The price then starts from it.
-  const quote = phoneMode() && phoneOf(input.model) ? phoneOf(input.model).quotes[input.storageGb] : undefined;
-  const top = { ...input, condition: "Excellent" };
-  const est = anchorToQuote(estimate(primary, ds, input), estimate(primary, ds, top), quote);
-  const est2 = second ? anchorToQuote(estimate(second, ds, input), estimate(second, ds, top), quote) : null;
+  const ph = phoneMode() ? phoneOf(input.model) : null;
+  const quote = ph ? ph.quotes[input.storageGb] : undefined;
+  // The quote is for the phone at its real age, in top condition. Compare at that age, so the age slider still moves the price.
+  const top = { ...input, condition: "Excellent", ageYears: ph ? ph.ageYears : input.ageYears };
+  // The quote moved to the chosen age: the most a shop would pay for a top-condition phone that old.
+  const ceilingOf = (fit) => quote && quote * estimate(fit, ds, { ...top, ageYears: input.ageYears }).priceInr / estimate(fit, ds, top).priceInr;
+  const est = anchorToQuote(estimate(primary, ds, input), estimate(primary, ds, top), quote, ceilingOf(primary));
+  const est2 = second ? anchorToQuote(estimate(second, ds, input), estimate(second, ds, top), quote, ceilingOf(second)) : null;
   lastEstimate = est;
 
   countTo($("price"), Math.round(est.priceInr));
   $("range").textContent = `${inr(est.lowInr)} to ${inr(est.highInr)}`;
   $("quote").hidden = !quote;
-  if (quote) $("quote").innerHTML = `A large resale store pays up to <b class="num nowrap">${inr(quote)}</b> for this phone in perfect condition.`;
+  if (quote) $("quote").innerHTML = `A large resale store pays up to <b class="num nowrap">${inr(quote)}</b> for this phone in perfect condition today.`;
 
   // Range bar. Positions are percentages along the bar.
   const offer = input.offerInr || 0;

@@ -187,11 +187,12 @@ function fitGD(ds, opts = DEFAULT_GD) {
 // When a shop's real "pays up to" quote is known for this exact phone, start from it.
 // e = the model's estimate for the phone as described, top = the same phone in top condition.
 // The model's condition effect still applies, and "up to" is the ceiling of the range.
-function anchorToQuote(e, top, quote) {
+// ceiling = the quote moved to the age asked about (optional). Without it, the quote itself is the ceiling.
+function anchorToQuote(e, top, quote, ceiling = quote) {
   if (!quote) return e;
   const k = quote / top.priceInr;
   const priceInr = e.priceInr * k;
-  const out = { ...e, priceInr, lowInr: e.lowInr * k, highInr: Math.min(e.highInr * k, Math.max(quote, priceInr)), fromQuote: true };
+  const out = { ...e, priceInr, lowInr: e.lowInr * k, highInr: Math.min(e.highInr * k, Math.max(ceiling, priceInr)), fromQuote: true };
   if (e.offerVerdict) out.offerVerdict = offerVerdict(e.offerVerdict.offerInr, priceInr);
   return out;
 }
