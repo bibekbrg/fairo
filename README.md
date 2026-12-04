@@ -23,8 +23,8 @@ Example: an iPhone 16, 128 GB, good condition, offered ₹24,000. Fair price to 
 - The price shown is what a shop should pay you. The model learns that shops pay about 32% less than they charge for a refurbished phone.
 - When the shop's real quote for your exact phone is known, the price starts from it.
 - It finds the formula **two different ways**: the normal equation (exact maths, one step) and gradient descent (small downhill steps).
-- Both give the same answer, to 6 decimal places.
-- It uses brand, age, storage, condition and the price when new.
+- Both give the same answer, to about 1 in a million.
+- It uses brand, age, storage, condition and the price when new. A listed phone's age comes from its launch date.
 - It is tested on 1,263 prices it never saw: 18.1% average error (R² 0.85).
 - It handles messy data files. Bad rows are skipped, each with a reason.
 
@@ -54,24 +54,22 @@ It reads every phone and its sell quote on Cashify (about 15 minutes) and rewrit
 ## Files
 
 ```
+index.html          opens the site (GitHub Pages starts here)
 fairo/
-  backend/
-    data.js       CSV reader, messy sample file
-    sales.js      6,314 real Cashify prices
-    update_prices.py  gets fresh prices from Cashify
-    model.js      the maths: both methods, fair price, tests
   frontend/
-    index.html    the main page
-    deep.html     the Deep check page
-    style.css     all the styles for both pages
-    app.js        all the code for the main page
-    deep.js       the code for the Deep check page
-Fairo-pitch.pdf   the pitch deck
-Fairo-viva.pdf    viva guide: every function, every formula, likely questions
-GUIDE.md          full explainer for the mentors
-LEARN.md          start here: how the project works, step by step
-fairo/learn.html  the same, as a guided walkthrough with a voice
-BRIEF.md          the original task
+    index.html      the main page
+    deep.html       the Deep check page
+    style.css       all the styles for both pages
+    app.js          all the code for the main page
+    deep.js         the code for the Deep check page
+  backend/
+    data.js         CSV reader, checks each row, turns a phone into numbers
+    model.js        the maths: both methods, fair price, tests
+    sales.js        6,314 real Cashify prices
+    update_prices.py  gets fresh prices from Cashify
+  promo.html        the 75-second film, with music and a voice
+Fairo-pitch.pdf     the pitch deck
+Fairo-viva.pdf      viva guide: the ideas, every function, every formula, likely questions
 ```
 
 ## Built with
