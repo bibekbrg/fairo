@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fairo: the film</title>
+  <meta name="description" content="A 75-second animated film about Fairo, the used phone price checker.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23e85002'/%3E%3Cg fill='%23fff'%3E%3Crect x='8.5' y='8' width='4' height='16' rx='2'/%3E%3Crect x='14.5' y='9' width='9' height='4' rx='2'/%3E%3Crect x='14.5' y='16' width='9' height='4' rx='2'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500..800&family=Inter:wght@400..600&family=Geist+Mono:wght@400..600&display=swap">
+  <style>
+    /* The film is always dark, like a cinema screen. The canvas reads these colours. */
+    :root {
+      --bg: #000000;
+      --panel: #161616;
+      --line: #3a3a3a;
+      --text: #f9f9f9;
+      --mute: #808080;
+      --accent: #e85002;
+      --bad: #ef4444;
+      --good: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif; overflow: hidden; }
+    body.idle { cursor: none; }
+    .stage { position: fixed; inset: 0; display: grid; place-items: center; }
+    canvas { width: min(100vw, calc(100vh * 16 / 9)); aspect-ratio: 16 / 9; display: block; }
+
+    /* Start screen */
+    .start { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 3; text-align: center; padding: 24px; }
+    .start[hidden] { display: none; }
+    .start h1 { font: 800 clamp(40px, 7vw, 96px)/1 "Plus Jakarta Sans", sans-serif; margin: 0 0 12px; letter-spacing: -0.03em; }
+    .start p { color: var(--mute); margin: 0 0 32px; font-size: 18px; }
+    .play-big { font: 700 22px "Plus Jakarta Sans", sans-serif; color: var(--text); background: var(--accent); border: 0; border-radius: 999px; padding: 18px 44px; cursor: pointer; }
+    .play-big:hover { filter: brightness(1.1); }
+    .keys { margin-top: 28px; color: var(--mute); font-size: 14px; line-height: 1.9; }
+    kbd { font-family: "Geist Mono", monospace; border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; color: var(--text); }
+
+    /* Controls bar */
+    .bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; padding: 14px 20px 18px; display: flex; align-items: center; gap: 14px;
+      background: linear-gradient(to top, rgba(0, 0, 0, .85), transparent); transition: opacity .3s; }
+    body.idle .bar { opacity: 0; }
+    .bar button { font: 600 14px Inter, sans-serif; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 8px 16px; cursor: pointer; }
+    .bar button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+    .track { flex: 1; height: 6px; background: var(--line); border-radius: 3px; cursor: pointer; position: relative; }
+    .fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 3px; width: 0; }
+    .time { font: 500 14px "Geist Mono", monospace; color: var(--mute); min-width: 92px; text-align: right; }
+    button:focus-visible, .track:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    @media (prefers-reduced-motion: reduce) { .bar { transition: none; } }
+  </style>
+</head>
+<body>
+  <div class="stage"><canvas id="film" width="1920" height="1080" aria-label="Animated film about Fairo"></canvas></div>
+
+  <div class="start" id="start">
+    <div>
+      <h1>Fairo: the film</h1>
+      <p>75 seconds. Real data from the app.</p>
+      <button class="play-big" id="play-big" type="button">Play</button>
+      <div class="keys">
+        <kbd>Space</kbd> pause or play &nbsp; <kbd>F</kbd> full screen &nbsp; <kbd>R</kbd> restart<br>
+        <kbd>L</kbd> loop &nbsp; <kbd>←</kbd> <kbd>→</kbd> skip 5 seconds
+      </div>
+    </div>
+  </div>
+
+  <div class="bar" id="bar">
+    <button type="button" id="toggle">Pause</button>
+    <button type="button" id="restart">Restart</button>
+    <div class="track" id="track" role="slider" tabindex="0" aria-label="Position in film" aria-valuemin="0" aria-valuemax="75" aria-valuenow="0"><div class="fill" id="fill"></div></div>
+    <span class="time" id="time">0:00 / 1:15</span>
+    <button type="button" id="loop" aria-pressed="false">Loop</button>
+    <button type="button" id="full">Full screen</button>
+  </div>
+
+  <!-- The same real data and maths as the app -->
+  <script src="backend/data.js?v=39"></script>
+  <script src="backend/model.js?v=39"></script>
+  <script src="backend/sales.js?v=39"></script>
+  <script>
+  // ===== Fairo: the film =====
+  // A timeline of 9 scenes drawn on one canvas. Each scene draws itself from its own time "s",
+  // so pause, skip and restart always show the right frame.
+
+  const W = 1920, H = 1080;
+  const canvas = document.getElementById("film");
+  const ctx = canvas.getContext("2d");
+  const css = getComputedStyle(document.documentElement);
+  const C = {};
+  for (const k of ["bg", "panel", "line", "text", "mute", "accent", "bad", "good"]) C[k] = css.getPropertyValue("--" + k).trim();
+  const DISPLAY = "'Plus Jakarta Sans', sans-serif", BODY = "Inter, sans-serif", MONO = "'Geist Mono', monospace";
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ---------- Small helpers ----------
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const seg = (s, a, b) => clamp((s - a) / (b - a)); // 0 before a, 1 after b
+  const out3 = (x) => 1 - Math.pow(1 - x, 3);
+  const inOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const back = (x) => { const c = 1.70158; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+  const lerp = (a, b, x) => a + (b - a) * x;
+  const inr = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
+  const withA = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+
+  function text(str, x, y, o = {}) {
+    ctx.save();
+    ctx.globalAlpha *= o.alpha ?? 1;
+    ctx.font = `${o.weight || 700} ${o.size || 40}px ${o.font || DISPLAY}`;
+    ctx.fillStyle = o.color || C.text;
+    ctx.textAlign = o.align || "left";
+    ctx.textBaseline = o.base || "alphabetic";
+    if (o.track) ctx.letterSpacing = o.track + "px";
+    ctx.fillText(str, x, y);
+    ctx.restore();
+  }
+  // Text that pops in: scales from big to normal around its own centre.
+  function pop(str, x, y, p, o = {}) {
+    if (p <= 0) return;
+    const k = reduced ? 1 : lerp(o.from ?? 2.4, 1, back(p));
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(k, k);
+    text(str, 0, 0, { ...o, alpha: (o.alpha ?? 1) * clamp(p * 3) });
+    ctx.restore();
+  }
+  // Text typed one letter at a time.
+  function typed(str, x, y, s, at, o = {}) {
+    const n = Math.floor(clamp((s - at) / (str.length * 0.028)) * str.length);
+    if (n > 0) text(str.slice(0, n), x, y, o);
+  }
+  function rrect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+  }
+  function panel(x, y, w, h, r = 28, color = C.panel, alpha = 1) {
+    ctx.save(); ctx.globalAlpha *= alpha; rrect(x, y, w, h, r); ctx.fillStyle = color; ctx.fill(); ctx.restore();
+  }
+  function shake(s, at, amount = 18, len = 0.4) {
+    if (reduced || s < at || s > at + len) return;
+    const d = 1 - (s - at) / len;
+    ctx.translate(Math.sin(s * 90) * amount * d, Math.cos(s * 70) * amount * 0.6 * d);
+  }
+  function chapter(n, name) {
+    text(`${n}`, 100, 110, { font: MONO, weight: 600, size: 26, color: C.accent });
+    text(name, 140, 110, { font: MONO, weight: 500, size: 26, color: C.mute });
+  }
+
+  // ---------- Real data, prepared once ----------
+  const parsed = parseCsv(REAL_SALES_CSV);
+  const rows = parsed.rows;
+  const ds = buildDataset(rows);
+  const hold = holdout(ds);
+  const N = rows.length;
+  // A fixed shuffle, so the dots fall in the same order every time.
+  const rand = mulberry32(7);
+  const order = rows.map((_, i) => i).sort(() => rand() - 0.5);
+  const delayOf = new Float32Array(N);
+  order.forEach((idx, k) => { delayOf[idx] = k / N; });
+  const lnMin = Math.log(1500), lnMax = Math.log(200000);
+  const sellN = rows.filter((r) => r.kind === "sell").length;
+  const testErr = hold ? hold.points.map((p) => Math.abs(p.predicted - p.actual) / p.actual) : [];
+  const mape = hold ? hold.test.mapePct : 18.1;
+  const r2 = hold ? hold.test.r2 : 0.85;
+
+  // ---------- The 9 scenes ----------
+  const scenes = [
+    { name: "The offer", dur: 7, draw: sceneOffer },
+    { name: "The question", dur: 5, draw: sceneQuestion },
+    { name: "Real prices", dur: 9, draw: sceneData },
+    { name: "Phone to numbers", dur: 9, draw: sceneEncode },
+    { name: "Two methods", dur: 12, draw: sceneMethods },
+    { name: "The test", dur: 8, draw: sceneTest },
+    { name: "The answer", dur: 11, draw: sceneResult },
+    { name: "The gap", dur: 7, draw: sceneGap },
+    { name: "Fairo", dur: 7, draw: sceneOutro, last: true },
+  ];
+  let total = 0;
+  for (const sc of scenes) { sc.start = total; total += sc.dur; }
+
+  // 1. A shop offers ₹24,000.
+  function sceneOffer(s) {
+    chapter(1, "The offer");
+    // Phone outline draws itself.
+    const px = 260, py = 200, pw = 380, ph = 720;
+    ctx.save();
+    rrect(px, py, pw, ph, 64);
+    ctx.strokeStyle = C.text; ctx.lineWidth = 6;
+    const per = 2 * (pw + ph);
+    ctx.setLineDash([per * out3(seg(s, 0.2, 1.4)), per]);
+    ctx.stroke();
+    ctx.restore();
+    const inA = seg(s, 1.1, 1.6);
+    panel(px + 14, py + 14, pw - 28, ph - 28, 52, C.panel, inA);
+    panel(px + pw / 2 - 50, py + 34, 100, 22, 11, C.line, inA);
+    text("iPhone 16", px + pw / 2, py + 340, { size: 48, align: "center", alpha: inA });
+    text("128 GB, Good", px + pw / 2, py + 395, { font: BODY, weight: 500, size: 30, color: C.mute, align: "center", alpha: inA });
+    text("2.2 years old", px + pw / 2, py + 440, { font: BODY, weight: 500, size: 30, color: C.mute, align: "center", alpha: inA });
+
+    ctx.save();
+    shake(s, 2.1);
+    text("Shop offer", 1260, 360, { font: BODY, weight: 500, size: 40, color: C.mute, align: "center", alpha: seg(s, 1.6, 2.0) });
+    pop("₹24,000", 1260, 560, seg(s, 1.6, 2.1), { size: 230, weight: 800, align: "center", base: "middle", from: 3 });
+    ctx.restore();
+    typed("A shop offers Riya ₹24,000 for her phone.", 100, 990, s, 2.8, { font: BODY, weight: 500, size: 44 });
+  }
+
+  // 2. Is that fair?
+  function sceneQuestion(s) {
+    if (s > 0.7 && !reduced) {
+      ctx.fillStyle = withA(C.accent, 0.35 * (1 - seg(s, 0.7, 1.2)));
+      ctx.fillRect(0, 0, W, H);
+    }
+    ctx.save();
+    shake(s, 0.7, 14);
+    pop("Is that", W / 2, 420, seg(s, 0.15, 0.6), { size: 220, weight: 800, align: "center", base: "middle" });
+    const p = seg(s, 0.6, 1.1);
+    if (p > 0) {
+      ctx.save();
+      ctx.translate(W / 2, 680);
+      if (!reduced) ctx.rotate(Math.sin(s * 5) * 0.04 * (1 - seg(s, 1.2, 4)));
+      pop("fair?", 0, 0, p, { size: 300, weight: 800, align: "center", base: "middle", color: C.accent });
+      ctx.restore();
+    }
+    ctx.restore();
+    typed("Most sellers can't tell. The shop can.", 100, 990, s, 1.8, { font: BODY, weight: 500, size: 44 });
+  }
+
+  // 3. 6,314 real prices fall into a chart.
+  function sceneData(s) {
+    chapter(3, "Real prices");
+    const x0 = 780, x1 = 1800, yTop = 180, yBot = 880;
+    const ax = out3(seg(s, 0.2, 1.0));
+    ctx.strokeStyle = C.line; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x0, yBot); ctx.lineTo(lerp(x0, x1, ax), yBot); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x0, yBot); ctx.lineTo(x0, lerp(yBot, yTop, ax)); ctx.stroke();
+    text("age, 0 to 8 years", x1, yBot + 44, { font: MONO, weight: 500, size: 22, color: C.mute, align: "right", alpha: ax });
+    text("price", x0 - 16, yTop + 10, { font: MONO, weight: 500, size: 22, color: C.mute, align: "right", alpha: ax });
+
+    // Each dot falls into place. Orange: what a shop pays. Grey: a refurbished sale.
+    const fallStart = 0.6, fallSpan = 4.2, fallTime = 0.7;
+    let landed = 0;
+    for (let i = 0; i < N; i++) {
+      const r = rows[i];
+      const t0 = fallStart + delayOf[i] * fallSpan;
+      const p = reduced ? 1 : seg(s, t0, t0 + fallTime);
+      if (p <= 0) continue;
+      if (p >= 1) landed++;
+      const x = lerp(x0, x1, clamp(r.ageYears / 8));
+      const yEnd = lerp(yBot, yTop, clamp((Math.log(r.priceInr) - lnMin) / (lnMax - lnMin)));
+      const y = lerp(-20, yEnd, out3(p));
+      ctx.fillStyle = r.kind === "sell" ? withA(C.accent, 0.9) : withA(C.mute, 0.55);
+      ctx.fillRect(x - 2, y - 2, 4, 4);
+    }
+    const count = reduced ? N : landed;
+    text(count.toLocaleString("en-IN"), 100, 440, { size: 170, weight: 800 });
+    text("real resale prices", 106, 510, { font: BODY, weight: 500, size: 40, color: C.mute });
+    const b = seg(s, 5.4, 6.0);
+    text(`${sellN.toLocaleString("en-IN")} shop buy quotes`, 106, 620, { font: BODY, weight: 600, size: 32, color: C.accent, alpha: b });
+    text(`${(N - sellN).toLocaleString("en-IN")} refurbished sales`, 106, 670, { font: BODY, weight: 600, size: 32, color: C.mute, alpha: b });
+    text("10 brands, 1,000 models", 106, 720, { font: BODY, weight: 600, size: 32, alpha: seg(s, 6.0, 6.6) });
+    typed("Fairo learns from real prices, not guesses.", 100, 990, s, 5.8, { font: BODY, weight: 500, size: 44 });
+  }
+
+  // 4. A phone becomes 16 numbers.
+  function sceneEncode(s) {
+    chapter(4, "Phone to numbers");
+    const a = seg(s, 0.2, 0.7);
+    text("iPhone 16, 128 GB, Good, 2.2 years old, ₹89,900 new", W / 2, 250, { size: 50, align: "center", alpha: a });
+    // Arrow grows down.
+    const g = out3(seg(s, 0.7, 1.2));
+    ctx.strokeStyle = C.accent; ctx.lineWidth = 6; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(W / 2, 300); ctx.lineTo(W / 2, 300 + 110 * g); ctx.stroke();
+    if (g > 0.95) {
+      ctx.beginPath(); ctx.moveTo(W / 2 - 22, 388); ctx.lineTo(W / 2, 412); ctx.lineTo(W / 2 + 22, 388); ctx.stroke();
+    }
+    const vals = ["1", "2.2", "7", "0", "0", "0", "0", "0", "0", "0", "0", "0", "1", "0", "11.41", "1"];
+    const labels = ["base", "age", "log GB", "Google", "Moto", "Nothing", "OnePlus", "Oppo", "Realme", "Samsung", "Vivo", "Xiaomi", "Good", "Fair", "ln new ₹", "shop buys"];
+    const cw = 100, gap = 10, x0 = (W - (16 * cw + 15 * gap)) / 2, y0 = 470, ch = 140;
+    for (let i = 0; i < 16; i++) {
+      const x = x0 + i * (cw + gap);
+      const p = seg(s, 1.3 + i * 0.16, 1.6 + i * 0.16);
+      const lift = reduced ? 0 : (1 - out3(p)) * 60;
+      panel(x, y0 + lift, cw, ch, 16, C.panel, clamp(p * 2));
+      const hot = vals[i] !== "0" && i > 0;
+      pop(vals[i], x + cw / 2, y0 + ch / 2 + lift, p, { font: MONO, weight: 600, size: vals[i].length > 3 ? 30 : 42, align: "center", base: "middle", color: hot ? C.accent : C.text, from: 1.8 });
+      text(labels[i], x + cw / 2, y0 + ch + 40, { font: MONO, weight: 500, size: 17, color: C.mute, align: "center", alpha: p });
+    }
+    // Bracket under the brand cells.
+    const bA = seg(s, 4.6, 5.1);
+    const bx0 = x0 + 3 * (cw + gap), bx1 = x0 + 11 * (cw + gap) + cw;
+    ctx.save(); ctx.globalAlpha = bA; ctx.strokeStyle = C.mute; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(bx0, 680); ctx.lineTo(bx0, 700); ctx.lineTo(bx1, 700); ctx.lineTo(bx1, 680); ctx.stroke(); ctx.restore();
+    text("All brand cells 0 means Apple", (bx0 + bx1) / 2, 750, { font: BODY, weight: 500, size: 30, color: C.mute, align: "center", alpha: bA });
+    typed("Every phone becomes 16 numbers.", 100, 990, s, 5.3, { font: BODY, weight: 500, size: 44 });
+  }
+
+  // 5. Normal equation vs gradient descent.
+  function sceneMethods(s) {
+    chapter(5, "Two methods");
+    text("Find the formula two ways", 100, 220, { size: 64, alpha: seg(s, 0.1, 0.5) });
+    const panels = [
+      { x: 100, title: "Normal equation", sub: "one exact jump" },
+      { x: 1000, title: "Gradient descent", sub: "small steps downhill" },
+    ];
+    const pw = 820, py = 290, ph = 560;
+    panels.forEach((pn, k) => {
+      const a = seg(s, 0.3 + k * 0.2, 0.8 + k * 0.2);
+      panel(pn.x, py, pw, ph, 28, C.panel, a);
+      text(pn.title, pn.x + 40, py + 70, { size: 40, alpha: a });
+      text(pn.sub, pn.x + 40, py + 115, { font: BODY, weight: 500, size: 28, color: C.mute, alpha: a });
+      // The error bowl.
+      const draw = seg(s, 0.8, 1.8);
+      const cx = pn.x + pw / 2, half = 320;
+      ctx.save(); ctx.strokeStyle = C.line; ctx.lineWidth = 5; ctx.beginPath();
+      const steps = 80;
+      for (let i = 0; i <= steps * draw; i++) {
+        const u = -1 + (2 * i) / steps;
+        const yy = py + 150 + 270 * (1 - u * u); // high at the sides, lowest in the middle
+        i === 0 ? ctx.moveTo(cx + u * half, yy) : ctx.lineTo(cx + u * half, yy);
+      }
+      ctx.stroke(); ctx.restore();
+      text("error", pn.x + 40, py + ph - 30, { font: MONO, weight: 500, size: 22, color: C.mute, alpha: draw });
+    });
+    const yOf = (u) => py + 150 + 270 * (1 - u * u);
+    const u0 = -0.86;
+    // Left: one jump to the bottom.
+    {
+      const cx = panels[0].x + pw / 2;
+      const j = reduced ? 1 : seg(s, 2.6, 3.1);
+      const u = lerp(u0, 0, out3(j));
+      const arc = Math.sin(Math.PI * j) * 140;
+      const x = cx + u * 320, y = lerp(yOf(u0), yOf(0), out3(j)) - arc;
+      if (s > 1.8 || reduced) {
+        ctx.fillStyle = C.accent; ctx.beginPath(); ctx.arc(x, y, 18, 0, Math.PI * 2); ctx.fill();
+      }
+      if (j >= 1 && !reduced) {
+        const ring = seg(s, 3.1, 3.8);
+        ctx.strokeStyle = withA(C.accent, 1 - ring); ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(cx, yOf(0), 18 + ring * 80, 0, Math.PI * 2); ctx.stroke();
+      }
+      text("1 step", cx, py + ph - 40, { font: MONO, weight: 600, size: 34, color: C.accent, align: "center", alpha: seg(s, 3.1, 3.4) });
+    }
+    // Right: about 760 small steps.
+    {
+      const cx = panels[1].x + pw / 2;
+      const steps = Math.round(760 * (reduced ? 1 : inOut(seg(s, 2.6, 8.6))));
+      const uAt = (n) => u0 * Math.exp(-n / 110);
+      if (s > 1.8 || reduced) {
+        for (let n = 0; n < steps; n += 12) {
+          ctx.fillStyle = withA(C.accent, 0.25);
+          ctx.beginPath(); ctx.arc(cx + uAt(n) * 320, yOf(uAt(n)), 6, 0, Math.PI * 2); ctx.fill();
+        }
+        const u = uAt(steps);
+        ctx.fillStyle = C.accent; ctx.beginPath(); ctx.arc(cx + u * 320, yOf(u), 18, 0, Math.PI * 2); ctx.fill();
+      }
+      text(`step ${steps}`, cx, py + ph - 40, { font: MONO, weight: 600, size: 34, color: steps >= 760 ? C.accent : C.text, align: "center", alpha: seg(s, 2.4, 2.7) });
+    }
+    // They meet.
+    const m = seg(s, 9.0, 9.4);
+    if (m > 0) {
+      ctx.save();
+      const k = reduced ? 1 : back(m);
+      ctx.translate(960, py + ph / 2); ctx.scale(k, k);
+      ctx.fillStyle = C.accent; ctx.beginPath(); ctx.arc(0, 0, 64, 0, Math.PI * 2); ctx.fill();
+      text("=", 0, 6, { size: 90, weight: 800, align: "center", base: "middle" });
+      ctx.restore();
+    }
+    text("Same answer.", 100, 960, { size: 64, weight: 800, alpha: seg(s, 9.6, 10.0) });
+    text("The two methods agree to within 0.000002.", 580, 958, { font: BODY, weight: 500, size: 38, color: C.mute, alpha: seg(s, 10.0, 10.4) });
+  }
+
+  // 6. Tested on 1,263 hidden phones. Each square is one real test phone.
+  function sceneTest(s) {
+    chapter(6, "The test");
+    const n = testErr.length || 1263;
+    pop(n.toLocaleString("en-IN"), 100, 380, seg(s, 0.2, 0.6), { size: 150, weight: 800, from: 1.6 });
+    text("phones hidden from the model", 106, 440, { font: BODY, weight: 500, size: 36, color: C.mute, alpha: seg(s, 0.4, 0.8) });
+    const cols = 46, cell = 16, gap = 4, gx = 860, gy = 200;
+    const rowsN = Math.ceil(n / cols);
+    for (let i = 0; i < n; i++) {
+      const c = i % cols, r = Math.floor(i / cols);
+      const appear = reduced ? 1 : seg(s, 0.3 + (c + r) * 0.02, 0.5 + (c + r) * 0.02);
+      if (appear <= 0) continue;
+      const reveal = reduced ? 1 : seg(s, 2.6 + (i / n) * 2.4, 2.8 + (i / n) * 2.4);
+      const e = testErr[i] ?? 0.18;
+      let color = C.line;
+      if (reveal > 0) color = e < 0.1 ? C.text : e < 0.25 ? C.mute : C.accent;
+      ctx.globalAlpha = appear;
+      ctx.fillStyle = color;
+      ctx.fillRect(gx + c * (cell + gap), gy + r * (cell + gap), cell, cell);
+      ctx.globalAlpha = 1;
+    }
+    // Legend.
+    const lg = seg(s, 3.0, 3.4), ly = gy + rowsN * (cell + gap) + 40;
+    [[C.text, "within 10%"], [C.mute, "10 to 25% off"], [C.accent, "more than 25% off"]].forEach(([col, label], k) => {
+      const x = gx + k * 300;
+      ctx.globalAlpha = lg; ctx.fillStyle = col; ctx.fillRect(x, ly - 18, 18, 18); ctx.globalAlpha = 1;
+      text(label, x + 30, ly, { font: BODY, weight: 500, size: 24, color: C.mute, alpha: lg });
+    });
+    const shown = reduced ? mape : mape * out3(seg(s, 5.2, 6.4));
+    text(`${shown.toFixed(1)}%`, 100, 700, { size: 150, weight: 800, color: C.accent, alpha: seg(s, 5.2, 5.5) });
+    text("average error", 106, 760, { font: BODY, weight: 500, size: 36, color: C.mute, alpha: seg(s, 5.2, 5.5) });
+    text(`R² ${r2.toFixed(2)}`, 106, 860, { size: 56, alpha: seg(s, 6.2, 6.6) });
+  }
+
+  // 7. The answer for Riya.
+  function sceneResult(s) {
+    chapter(7, "The answer");
+    const cx = 340, cy = 160, cw = 1240, chh = 760;
+    const a = seg(s, 0.1, 0.5);
+    panel(cx, cy, cw, chh, 40, C.panel, a);
+    text("Apple iPhone 16, 128 GB, Good", cx + 70, cy + 90, { size: 36, alpha: a });
+    text("Offer: ₹24,000", cx + cw - 70, cy + 90, { font: BODY, weight: 500, size: 32, color: C.mute, align: "right", alpha: a });
+    text("Fair price if you sell it", cx + 70, cy + 180, { font: BODY, weight: 500, size: 34, color: C.mute, alpha: seg(s, 0.4, 0.8) });
+    const price = reduced ? 50896 : 50896 * out3(seg(s, 0.6, 2.6));
+    if (s > 0.6 || reduced) text(inr(price), cx + 64, cy + 350, { size: 170, weight: 800, color: C.accent });
+    // Range bar: ₹15,000 on the left, ₹60,000 on the right.
+    const bx = cx + 70, bw = cw - 140, by = cy + 450;
+    const xOf = (v) => bx + ((v - 15000) / 45000) * bw;
+    const t1 = seg(s, 2.6, 3.0);
+    panel(bx, by, bw * out3(t1), 14, 7, C.line, t1 > 0 ? 1 : 0);
+    const band = out3(seg(s, 3.0, 3.6));
+    if (band > 0) panel(xOf(32632), by, (xOf(52800) - xOf(32632)) * band, 14, 7, withA(C.accent, 0.55));
+    const tick = seg(s, 3.6, 3.9);
+    if (tick > 0) { ctx.fillStyle = C.text; ctx.globalAlpha = tick; ctx.fillRect(xOf(50896) - 3, by - 22, 6, 58); ctx.globalAlpha = 1; }
+    text("₹32,632", xOf(32632), by + 70, { font: MONO, weight: 500, size: 24, color: C.mute, align: "center", alpha: band });
+    text("₹52,800", xOf(52800), by + 70, { font: MONO, weight: 500, size: 24, color: C.mute, align: "center", alpha: band });
+    // The offer drops in, below the range.
+    const d = seg(s, 4.2, 4.8);
+    if (d > 0) {
+      const y = reduced ? by + 7 : lerp(by - 300, by + 7, back(d));
+      ctx.strokeStyle = C.bad; ctx.lineWidth = 6; ctx.fillStyle = C.panel;
+      ctx.beginPath(); ctx.arc(xOf(24000), y, 20, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      text("your offer", xOf(24000), by + 70, { font: MONO, weight: 500, size: 24, color: C.bad, align: "center", alpha: seg(s, 4.6, 4.9) });
+    }
+    // The verdict stamps down.
+    const v = seg(s, 5.4, 5.8);
+    if (v > 0) {
+      ctx.save();
+      shake(s, 5.8, 12, 0.3);
+      const k = reduced ? 1 : lerp(2.2, 1, back(v));
+      ctx.translate(cx + 70 + 160, cy + 620);
+      ctx.rotate(reduced ? 0 : lerp(-0.2, -0.03, out3(v)));
+      ctx.scale(k, k);
+      ctx.globalAlpha = clamp(v * 3);
+      rrect(-160, -50, 320, 100, 50); ctx.fillStyle = C.bad; ctx.fill();
+      text("Too low", 0, 4, { size: 50, weight: 800, align: "center", base: "middle" });
+      ctx.restore();
+    }
+    text("₹24,000 is 53% below the fair price.", cx + 450, cy + 635, { font: BODY, weight: 600, size: 38, alpha: seg(s, 6.2, 6.6) });
+    typed("Ask for at least ₹32,632.", cx + 70, cy + chh + 90, s, 7.4, { size: 48, weight: 800, color: C.accent });
+  }
+
+  // 8. The gap.
+  function sceneGap(s) {
+    chapter(8, "The gap");
+    const x0 = 240, full = 1300, wOf = (v) => (v / 50896) * full;
+    const o = out3(seg(s, 0.3, 1.3)), f = out3(seg(s, 0.8, 2.0));
+    text("Shop offer  ₹24,000", x0, 330, { font: BODY, weight: 600, size: 36, color: C.mute, alpha: seg(s, 0.2, 0.5) });
+    panel(x0, 360, wOf(24000) * o, 120, 20, C.mute, o > 0 ? 1 : 0);
+    text("Fair price  ₹50,896", x0, 600, { font: BODY, weight: 600, size: 36, color: C.accent, alpha: seg(s, 0.7, 1.0) });
+    panel(x0, 630, wOf(50896) * f, 120, 20, C.accent, f > 0 ? 1 : 0);
+    // The missing part of the offer, outlined.
+    const g = seg(s, 2.2, 2.7);
+    if (g > 0) {
+      const gx = x0 + wOf(24000) + 10, gw = wOf(50896) - wOf(24000) - 10;
+      ctx.save(); ctx.globalAlpha = g;
+      rrect(gx, 360, gw, 120, 20); ctx.fillStyle = withA(C.accent, 0.12); ctx.fill();
+      ctx.setLineDash([14, 10]); ctx.lineDashOffset = reduced ? 0 : -s * 30; ctx.strokeStyle = C.accent; ctx.lineWidth = 4; ctx.stroke();
+      ctx.restore();
+      const amount = reduced ? 26896 : 26896 * out3(seg(s, 2.4, 3.8));
+      text(inr(amount), gx + gw / 2, 440, { size: 80, weight: 800, color: C.text, align: "center", alpha: g });
+    }
+    typed("Fairo shows you the gap before you say yes.", 100, 990, s, 4.0, { font: BODY, weight: 500, size: 44 });
+  }
+
+  // 9. Logo and link.
+  function sceneOutro(s) {
+    const lx = W / 2, ly = 360, size = 220, u = size / 32;
+    const b = seg(s, 0.1, 0.6);
+    if (b > 0) {
+      ctx.save();
+      ctx.translate(lx, ly);
+      const k = reduced ? 1 : back(b);
+      ctx.scale(k, k);
+      ctx.translate(-size / 2, -size / 2);
+      rrect(0, 0, size, size, 9 * u); ctx.fillStyle = C.accent; ctx.fill();
+      ctx.fillStyle = C.text;
+      [[8.5, 8, 4, 16, 0.6], [14.5, 9, 9, 4, 0.8], [14.5, 16, 9, 4, 1.0]].forEach(([x, y, w, h, at]) => {
+        const p = reduced ? 1 : out3(seg(s, at, at + 0.35));
+        if (p <= 0) return;
+        rrect(x * u, y * u, w * u * (h > w ? 1 : p), h * u * (h > w ? p : 1), 2 * u); ctx.fill();
+      });
+      ctx.restore();
+    }
+    const rise = (at) => (reduced ? 0 : (1 - out3(seg(s, at, at + 0.6))) * 40);
+    text("fairo", W / 2, 640 + rise(1.2), { size: 150, weight: 800, align: "center", alpha: seg(s, 1.2, 1.6) });
+    text("Know your price before you sell.", W / 2, 730 + rise(1.8), { font: BODY, weight: 500, size: 48, color: C.mute, align: "center", alpha: seg(s, 1.8, 2.2) });
+    const url = "bibekbrg.github.io/fairo";
+    const ua = seg(s, 2.6, 3.0);
+    text(url, W / 2, 860, { font: MONO, weight: 600, size: 56, color: C.accent, align: "center", alpha: ua });
+    ctx.font = `600 56px ${MONO}`;
+    const uw = ctx.measureText(url).width;
+    const line = out3(seg(s, 3.0, 3.8));
+    ctx.fillStyle = C.accent; ctx.fillRect(W / 2 - uw / 2, 885, uw * line, 4);
+  }
+
+  // ---------- Drawing one frame ----------
+  function render(t) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, W, H);
+    // A soft orange glow that drifts slowly.
+    const gx = W * 0.75 + (reduced ? 0 : Math.sin(t * 0.3) * 160), gy = H * 0.15;
+    const glow = ctx.createRadialGradient(gx, gy, 0, gx, gy, 1000);
+    glow.addColorStop(0, withA(C.accent, 0.13));
+    glow.addColorStop(1, withA(C.accent, 0));
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    const sc = scenes.find((x) => t < x.start + x.dur) || scenes[scenes.length - 1];
+    let s = t - sc.start;
+    // Fade each scene in and out. The last scene only fades out when the film loops.
+    const fade = 0.35;
+    let a = seg(s, 0, fade);
+    if (!sc.last || loop) a = Math.min(a, 1 - seg(s, sc.dur - fade, sc.dur));
+    if (sc.start === 0) a = Math.max(a, s < fade ? seg(s, 0, fade) : 1);
+    // With reduced motion, each scene is shown in its finished state, with a fade only.
+    if (reduced) s = Math.max(s, sc.dur - 1.2);
+    ctx.save();
+    ctx.globalAlpha = a;
+    sc.draw(s);
+    ctx.restore();
+  }
+
+  // ---------- Playback ----------
+  let t = 0, playing = false, loop = false, lastNow = 0;
+  const $ = (id) => document.getElementById(id);
+  const fmt = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
+  function ui() {
+    $("fill").style.width = (t / total) * 100 + "%";
+    $("time").textContent = `${fmt(t)} / ${fmt(total)}`;
+    $("track").setAttribute("aria-valuenow", Math.round(t));
+    $("toggle").textContent = playing ? "Pause" : "Play";
+  }
+  function frame(now) {
+    if (playing) {
+      t += Math.min(0.1, (now - lastNow) / 1000);
+      if (t >= total) {
+        if (loop) t = 0;
+        else { t = total - 0.001; playing = false; }
+      }
+    }
+    lastNow = now;
+    render(t);
+    ui();
+    requestAnimationFrame(frame);
+  }
+  function play() { if (t >= total - 0.01) t = 0; playing = true; lastNow = performance.now(); }
+  function toggle() { playing ? (playing = false) : play(); }
+  function seek(x) { t = clamp(x, 0, total - 0.001); }
+  function fullscreen() { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); }
+
+  $("play-big").addEventListener("click", () => { $("start").hidden = true; t = 0; play(); });
+  $("toggle").addEventListener("click", toggle);
+  $("restart").addEventListener("click", () => { t = 0; play(); });
+  $("full").addEventListener("click", fullscreen);
+  $("loop").addEventListener("click", () => { loop = !loop; $("loop").setAttribute("aria-pressed", loop); });
+  $("track").addEventListener("click", (e) => { const r = e.currentTarget.getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * total); });
+  document.addEventListener("keydown", (e) => {
+    if (!$("start").hidden && (e.key === " " || e.key === "Enter")) { e.preventDefault(); $("play-big").click(); return; }
+    const k = e.key.toLowerCase();
+    if (k === " " || k === "k") { e.preventDefault(); toggle(); }
+    else if (k === "r") { t = 0; play(); }
+    else if (k === "f") fullscreen();
+    else if (k === "l") $("loop").click();
+    else if (e.key === "ArrowRight") seek(t + 5);
+    else if (e.key === "ArrowLeft") seek(t - 5);
+  });
+  // Hide the controls and the mouse pointer when the mouse is still.
+  let idleTimer;
+  const wake = () => { document.body.classList.remove("idle"); clearTimeout(idleTimer); idleTimer = setTimeout(() => document.body.classList.add("idle"), 2000); };
+  document.addEventListener("mousemove", wake);
+  wake();
+
+  // Wait for the fonts, so the first frame uses them.
+  Promise.all([`800 40px ${DISPLAY}`, `500 40px ${BODY}`, `600 40px ${MONO}`].map((f) => document.fonts.load(f))).finally(() => {
+    requestAnimationFrame((now) => { lastNow = now; frame(now); });
+  });
+  // For checking: ?t=30 opens paused at 30 seconds, without the start screen.
+  const q = new URLSearchParams(location.search);
+  if (q.has("t")) { $("start").hidden = true; seek(Number(q.get("t"))); }
+  </script>
+</body>
+</html>
