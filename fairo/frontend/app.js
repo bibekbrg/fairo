@@ -170,7 +170,7 @@ function renderHero() {
   shot.hidden = false;
   const demo = fillFromPhone({ ...DEMO });
   const ph = phoneOf(demo.model);
-  const e = anchorToQuote(estimate(normal, ds, demo), estimate(normal, ds, { ...demo, condition: "Excellent" }), ph && ph.quotes[demo.storageGb]);
+  const e = priceWithQuotes(normal, ds, ph, demo);
   const v = e.offerVerdict;
   const offer = demo.offerInr;
   $("shot-phone").textContent = phoneOf(demo.model) ? demo.model.replace(/^Apple /, "") : demo.brand;
@@ -694,12 +694,9 @@ function renderChecker() {
   // A real shop quote for this exact phone, when the data has one. The price then starts from it.
   const ph = phoneMode() ? phoneOf(input.model) : null;
   const quote = ph ? ph.quotes[input.storageGb] : undefined;
-  // The quote is for the phone at its real age, in top condition. Compare at that age, so the age slider still moves the price.
-  const top = { ...input, condition: "Excellent", ageYears: ph ? ph.ageYears : input.ageYears };
-  // The quote moved to the chosen age: the most a shop would pay for a top-condition phone that old.
-  const ceilingOf = (fit) => quote && quote * estimate(fit, ds, { ...top, ageYears: input.ageYears }).priceInr / estimate(fit, ds, top).priceInr;
-  const est = anchorToQuote(estimate(primary, ds, input), estimate(primary, ds, top), quote, ceilingOf(primary));
-  const est2 = second ? anchorToQuote(estimate(second, ds, input), estimate(second, ds, top), quote, ceilingOf(second)) : null;
+  // priceWithQuotes (model.js) starts from the shop quote for this size, and keeps the age effect.
+  const est = priceWithQuotes(primary, ds, ph, input);
+  const est2 = second ? priceWithQuotes(second, ds, ph, input) : null;
   lastEstimate = est;
 
   countTo($("price"), Math.round(est.priceInr));

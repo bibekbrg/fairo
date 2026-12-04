@@ -90,12 +90,11 @@ const phone = () => ds.phones.find((p) => p.model === state.model);
 function basePrice() {
   const ph = phone();
   if (!ph || !state.storage) return null;
-  const e = estimate(fit, ds, {
+  const e = priceWithQuotes(fit, ds, ph, {
     brand: ph.brand, ageYears: ph.ageYears, storageGb: state.storage,
     condition: "Excellent", newPriceInr: ph.storages[state.storage],
   });
-  const quote = ph.quotes[state.storage];
-  return quote ? anchorToQuote(e, e, quote) : { ...e, fromQuote: false };
+  return e.fromQuote ? e : { ...e, fromQuote: false };
 }
 
 // Every answer that changes the price, in order, with its share.

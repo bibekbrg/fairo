@@ -197,6 +197,23 @@ function anchorToQuote(e, top, quote, ceiling = quote) {
   return out;
 }
 
+// Price for a known phone model, starting from the shop's real quote for that storage size.
+// The quote is for the phone at its REAL age, in top condition. We compare the formula at that
+// same age, so the age you pick still moves the price (about −4% a year).
+// The storage effect comes from the shop: some shops pay almost the same for every size.
+// ph = the phone from the data (ph.quotes and ph.storages, by storage size).
+function priceWithQuotes(fit, ds, ph, input) {
+  const e = estimate(fit, ds, input);
+  const quote = ph && ph.quotes[input.storageGb];
+  if (!quote) return e;
+  // The formula's price in top condition, at an age.
+  const topAt = (age) => estimate(fit, ds, { ...input, condition: "Excellent", ageYears: age, offerInr: 0 }).priceInr;
+  const top = topAt(ph.ageYears);
+  // The quote moved to the chosen age: the most a shop would pay for a top-condition phone that old.
+  const ceiling = quote * topAt(input.ageYears) / top;
+  return anchorToQuote(e, { priceInr: top }, quote, ceiling);
+}
+
 // ---------- Do both methods agree? ----------
 
 function compare(a, b, names) {
@@ -341,5 +358,5 @@ function lossSlice(ds, w, i, j, xr, yr, nx = 64, ny = 44) {
 
 // Lets node load this file for testing. Browsers ignore it.
 if (typeof module !== "undefined") {
-  module.exports = { fitNormal, fitGD, gradientDescent, compare, estimate, anchorToQuote, offerVerdict, holdout, lossSlice, pctEffect, metrics };
+  module.exports = { fitNormal, fitGD, gradientDescent, compare, estimate, anchorToQuote, priceWithQuotes, offerVerdict, holdout, lossSlice, pctEffect, metrics };
 }
