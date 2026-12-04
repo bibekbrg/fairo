@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fairo: is that phone offer fair?</title>
+  <meta name="description" content="Check the fair price of a used phone in seconds. Learned from past sales and double-checked by two methods.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23e85002'/%3E%3Cg fill='%23fff'%3E%3Crect x='8.5' y='8' width='4' height='16' rx='2'/%3E%3Crect x='14.5' y='9' width='9' height='4' rx='2'/%3E%3Crect x='14.5' y='16' width='9' height='4' rx='2'/%3E%3C/g%3E%3C/svg%3E">
+
+  <!-- Pick light or dark before the page draws, so it never flashes the wrong colours. -->
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("priceproof.theme");
+        if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        document.documentElement.dataset.theme = t;
+        document.documentElement.classList.add("js");
+      } catch (e) { document.documentElement.classList.add("js"); }
+    })();
+  </script>
+
+  <!-- Fonts: Plus Jakarta Sans for headings, Inter for text, Geist Mono for numbers. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500..800&family=Inter:wght@400..600&family=Geist+Mono:wght@400..600&display=swap">
+
+  <!-- Styles, split by part of the page. -->
+  <link rel="stylesheet" href="style.css?v=35">
+</head>
+<body>
+
+  <!-- ============ Top bar ============ -->
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a href="#top" class="brand" aria-label="Fairo, back to top">
+        <svg class="logo" width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" class="logo-bg"/>
+          <g class="logo-f"><rect x="8.5" y="8" width="4" height="16" rx="2"/><rect x="14.5" y="9" width="9" height="4" rx="2"/><rect x="14.5" y="16" width="9" height="4" rx="2"/></g>
+        </svg>
+        fairo
+      </a>
+      <nav class="nav-links" aria-label="Sections">
+        <a href="#check">Check a price</a>
+        <a href="#how">How it works</a>
+        <a href="#faq">Questions</a>
+        <a href="#maths">The maths</a>
+      </nav>
+      <div class="nav-right">
+        <button type="button" id="theme-toggle" class="icon-btn" aria-label="Switch theme">
+          <!-- Moon shows in dark mode, sun in light mode (see style.css). -->
+          <svg class="moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/></svg>
+          <svg class="sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </button>
+        <a href="deep.html" class="btn btn-small btn-ghost" id="deep-link">Deep check</a>
+        <a href="#check" class="btn btn-small nav-cta">Check my phone</a>
+      </div>
+    </div>
+    <div class="scroll-bar" id="scroll-bar" aria-hidden="true"></div>
+  </header>
+
+  <main>
+    <!-- ============ Hero ============ -->
+    <section id="top" class="hero">
+      <!-- Moving gradient: four big soft colour blobs that drift and follow the mouse a little. -->
+      <div class="aurora" aria-hidden="true" id="aurora"><i></i><i></i><i></i><i></i></div>
+      <!-- Film grain, in the hero only. -->
+      <div class="grain" aria-hidden="true"></div>
+
+      <div class="wrap hero-inner">
+        <h1 class="hero-title rise-words">Is that offer fair?</h1>
+        <div class="hero-row">
+          <p class="hero-text fade-up" style="--delay:.5s">Shops often offer too little for used phones. Find out what yours is really worth.</p>
+          <div class="hero-actions fade-up" style="--delay:.6s">
+            <a href="#check" class="btn btn-light">Check my phone</a>
+            <a href="#how" class="link-arrow">How it works <span>›</span></a>
+          </div>
+        </div>
+
+        <!-- A still picture of the checker with an example phone. app.js fills in the numbers. -->
+        <!-- The shot sits on a lit stage. It starts tilted back and lies flat as you scroll. -->
+        <div class="stage fade-up" style="--delay:.8s">
+        <figure class="shot" id="shot">
+          <div class="shot-fields" aria-hidden="true">
+            <div><p id="shot-phone-label">Phone</p><b id="shot-phone">iPhone 16</b></div>
+            <div><p>Storage</p><b>128 GB</b></div>
+            <div><p>Condition</p><b>Good</b></div>
+            <div><p>Offer you received</p><b class="num">₹24,000</b></div>
+          </div>
+          <div class="shot-body" aria-hidden="true">
+            <div class="shot-left">
+              <p class="label">Fair price if you sell it</p>
+              <p class="big-price num" id="shot-price">₹0</p>
+              <p class="mute" id="shot-range"></p>
+              <div class="shot-bar"><div id="shot-band"></div><span id="shot-offer"></span></div>
+            </div>
+            <div class="shot-right">
+              <p class="label">Your offer is</p>
+              <p class="verdict bad" id="shot-verdict">Too low</p>
+              <p class="mute" id="shot-diff"></p>
+              <p class="shot-advice" id="shot-advice"></p>
+            </div>
+          </div>
+        </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Brand strip ============ -->
+    <section class="brands" aria-label="Brands Fairo prices">
+      <p class="wrap brands-label">Prices used phones from</p>
+      <div class="marquee"><div class="marquee-track" id="brand-track"></div></div>
+    </section>
+
+    <!-- ============ Check your phone ============ -->
+    <section id="check" class="section wrap">
+      <div class="section-head reveal">
+        <h2 class="rise-words">Check your phone</h2>
+        <p>Pick your phone. The price updates as you go.</p>
+      </div>
+
+      <div class="checker reveal">
+        <form class="card form-card" aria-label="Your phone" onsubmit="return false">
+          <div class="cells" id="cells">
+            <!-- The three dropdowns are built by checker.js (see makePicker). -->
+            <div class="cell" id="cell-brand"></div>
+            <div class="cell" id="cell-storage"></div>
+            <div class="cell" id="cell-condition"></div>
+            <div class="cell">
+              <label for="offer">Offer you received</label>
+              <div class="offer-row"><span>₹</span><input id="offer" type="number" inputmode="numeric" min="0" placeholder="24000" value="24000"></div>
+              <span class="hint">Optional</span>
+            </div>
+            <div class="cell wide" id="cell-brand-name" hidden>
+              <label for="brand-name">Brand</label>
+              <input id="brand-name" placeholder="e.g. Realme">
+            </div>
+            <div class="cell wide" id="cell-new-price" hidden>
+              <label for="new-price">Price when new (₹)</label>
+              <input id="new-price" type="number" inputmode="numeric" min="0" placeholder="e.g. 79900">
+            </div>
+          </div>
+          <div class="age">
+            <div class="age-top">
+              <label for="age">Age</label>
+              <span id="age-label">2 years</span>
+            </div>
+            <input id="age" type="range" min="0" max="10" step="0.5" value="2">
+            <div class="age-ticks" aria-hidden="true"><span>New</span><span>5 years</span><span>10 years</span></div>
+          </div>
+        </form>
+
+        <!-- Result. app.js writes into the elements with ids. -->
+        <div class="card result" aria-live="polite" id="result">
+          <div class="result-grid">
+            <div class="result-left">
+              <p class="label">Fair price if you sell it</p>
+              <p class="big-price num" id="price">₹0</p>
+              <p class="mute">Shops usually pay <b class="num nowrap" id="range"></b></p>
+              <p class="mute quote-line" id="quote" hidden></p>
+              <div class="range-bar" aria-hidden="true">
+                <div class="track"></div>
+                <div class="band" id="band"></div>
+                <div class="mark" id="mark-price"><i class="tick"></i></div>
+                <div class="mark" id="mark-offer"><i class="ring"></i></div>
+              </div>
+              <div class="legend" aria-hidden="true">
+                <span><i class="lg-band"></i> likely range</span>
+                <span><i class="lg-tick"></i> fair price</span>
+                <span id="legend-offer"><i class="lg-ring"></i> your offer</span>
+              </div>
+              <ul class="warnings" id="warnings"></ul>
+            </div>
+            <div class="result-right" id="verdict-box">
+              <div id="verdict-yes">
+                <p class="label">Your offer is</p>
+                <p class="verdict" id="verdict">Too low</p>
+                <p class="verdict-line"><b class="num" id="offer-shown"></b> is <b class="num" id="diff"></b> <span id="dir"></span> the fair price.</p>
+                <div class="advice">
+                  <p class="label">What to do</p>
+                  <p id="advice"></p>
+                </div>
+              </div>
+              <div id="verdict-no" hidden>
+                <p class="no-offer-title">Got an offer?</p>
+                <p class="mute">Add the offer you received to see if it is fair.</p>
+                <button type="button" class="text-btn" id="add-offer">Add your offer</button>
+              </div>
+            </div>
+          </div>
+          <div class="result-foot">
+            <div class="checks">
+              <p id="check-agree"></p>
+              <p id="check-test"></p>
+            </div>
+            <button type="button" class="share-btn" id="share">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5"/></svg>
+              <span id="share-text">Copy result</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ How it works ============ -->
+    <section id="how" class="how">
+      <div class="wrap section-head reveal">
+        <h2 class="rise-words">How it works</h2>
+        <p>No guesswork. Real sales, checked twice.</p>
+      </div>
+      <ol class="wrap steps">
+        <li class="step">
+          <p class="step-fig"><span class="num-big" id="step-rows">0</span><span>real listings</span></p>
+          <h3>Learns from real sales</h3>
+          <p id="step-rows-text">Sales across 5 brands. For each one we know the age, storage, brand, condition and the price it sold for.</p>
+        </li>
+        <li class="step">
+          <p class="step-fig"><span class="num-big">2</span><span>methods, one answer</span></p>
+          <h3>Finds the formula two ways</h3>
+          <p>Two different methods. Same answer.</p>
+        </li>
+        <li class="step">
+          <p class="step-fig"><span class="num-big" id="step-err">5.1%</span><span id="step-err-unit">average error</span></p>
+          <h3>Tested on phones it never saw</h3>
+          <p id="step-err-text"></p>
+        </li>
+      </ol>
+    </section>
+
+    <!-- ============ The maths ============ -->
+    <section id="maths" class="section wrap">
+      <div class="section-head reveal">
+        <h2 class="rise-words">The maths, for the curious</h2>
+        <p>One formula, found two ways. Press Train to watch.</p>
+      </div>
+
+      <div class="panels">
+        <!-- Train both methods -->
+        <section class="panel reveal" id="train">
+          <header>
+            <h2>Learn the price formula, two ways</h2>
+            <div class="panel-tools">
+              <label class="switch-label">Feature scaling
+                <button type="button" role="switch" aria-checked="true" id="scale" class="switch"><i></i></button>
+              </label>
+              <button type="button" class="btn-mini" id="train-btn">Train both methods</button>
+            </div>
+          </header>
+          <div class="panel-body">
+            <p class="mute small-text"><span class="c-exact">The normal equation</span> jumps straight to the answer. <span class="c-gd">Gradient descent</span> walks there in small steps. Same result means we can trust it.</p>
+
+            <div class="methods">
+              <div class="method exact">
+                <div class="method-top"><b>Normal equation</b><span id="m1-detail"></span></div>
+                <p class="formula">w = (X<sup>T</sup>X)<sup>−1</sup> X<sup>T</sup>y</p>
+                <p class="method-state" id="m1-state">Waiting</p>
+              </div>
+              <div class="method gd" id="m2">
+                <div class="method-top"><b>Gradient descent</b><span id="m2-detail"></span></div>
+                <p class="formula">w ← w − α · ∇L(w)</p>
+                <p class="method-state" id="m2-state">Waiting</p>
+              </div>
+            </div>
+
+            <div class="train-grid">
+              <div>
+                <p class="tiny">Error per step (log scale). Lower is better.</p>
+                <div class="chart-box" id="loss-chart"><p class="empty">Press “Train both methods”.</p></div>
+              </div>
+              <div>
+                <div class="tiny race-head"><span>Weights: <span class="c-exact">exact</span> vs <span class="c-gd">gradient descent</span></span><span>effect on price</span></div>
+                <div class="race" id="race"></div>
+              </div>
+            </div>
+
+            <div class="agree-box" id="agree-box" hidden></div>
+          </div>
+        </section>
+
+        <div class="two">
+          <!-- Past sales -->
+          <section class="panel reveal" id="data">
+            <header><h2>Past sales</h2><span class="tiny" id="data-count"></span></header>
+            <div class="panel-body">
+              <div class="drop" id="drop">
+                <div class="drop-row">
+                  <button type="button" class="btn-mini ink" id="upload-btn">Upload CSV</button>
+                  <button type="button" class="btn-mini line" id="messy-btn">Try a messy file</button>
+                  <button type="button" class="btn-mini plain" id="reset-btn">Reset</button>
+                </div>
+                <p class="tiny">Drop a CSV of phone sales.</p>
+                <input type="file" id="file" accept=".csv,.txt,text/csv" hidden>
+              </div>
+              <p class="file-error" id="file-error" role="alert" hidden></p>
+              <div class="skipped" id="skipped" hidden></div>
+              <div class="chart-box tall" id="scatter"></div>
+              <div class="chart-legend" id="scatter-legend"></div>
+            </div>
+          </section>
+
+          <!-- What the model learned -->
+          <section class="panel reveal" style="--delay:.06s">
+            <header><h2>What the model learned</h2></header>
+            <div class="panel-body" id="learned"><p class="dim">After training, the formula appears here in plain words.</p></div>
+          </section>
+        </div>
+
+        <div class="two">
+          <!-- Error bowl -->
+          <section class="panel reveal" id="compare">
+            <header><h2>Why both methods meet: the error bowl</h2></header>
+            <div class="panel-body">
+              <p class="mute small-text">The bright centre is the lowest error. The <span class="c-exact">normal equation</span> jumps there. The <span class="c-gd">trail</span> is gradient descent walking down to it.</p>
+              <div class="bowl" id="bowl"><p class="empty">Train the model to draw the bowl.</p></div>
+              <p class="tiny" id="bowl-note">A bowl has one bottom, so both methods meet.</p>
+            </div>
+          </section>
+
+          <!-- Holdout test -->
+          <section class="panel reveal" style="--delay:.06s">
+            <header><h2>Tested on phones it never saw</h2></header>
+            <div class="panel-body">
+              <p class="mute small-text">We hide 20% of the sales, then guess their prices.</p>
+              <div id="holdout"><p class="tiny">Train the model to run this test.</p></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Questions ============ -->
+    <section id="faq" class="faq">
+      <div class="wrap section-head reveal">
+        <h2 class="rise-words">Questions sellers ask</h2>
+        <p>Short answers.</p>
+      </div>
+      <div class="wrap">
+        <div class="faq-list" id="faq-list"></div>
+      </div>
+    </section>
+
+    <!-- ============ Closing block ============ -->
+    <div class="wrap">
+      <div class="cta reveal">
+        <h2>Know your price before you sell.</h2>
+        <p>Ten seconds. No sign-up.</p>
+        <a href="#check" class="btn btn-light">Check my phone</a>
+      </div>
+    </div>
+  </main>
+
+  <!-- ============ Footer ============ -->
+  <footer class="footer">
+    <div class="wrap footer-grid">
+      <div>
+        <a href="#top" class="brand brand-lg" aria-label="Fairo, back to top">
+          <svg class="logo" width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="9" class="logo-bg"/>
+            <g class="logo-f"><rect x="8.5" y="8" width="4" height="16" rx="2"/><rect x="14.5" y="9" width="9" height="4" rx="2"/><rect x="14.5" y="16" width="9" height="4" rx="2"/></g>
+          </svg>
+          fairo
+        </a>
+        <p class="mute footer-text">Fair prices for used phones.</p>
+      </div>
+      <div>
+        <p class="footer-title">Product</p>
+        <ul><li><a href="#check">Check a price</a></li><li><a href="#how">How it works</a></li><li><a href="#faq">Questions</a></li><li><a href="#maths">The maths</a></li></ul>
+      </div>
+      <div>
+        <p class="footer-title">Project</p>
+        <ul><li>Team Alpha Coders</li><li>FAST Batch Entrance Hackathon</li><li>Problem statement 9</li></ul>
+      </div>
+    </div>
+    <p class="giant" aria-hidden="true">fairo</p>
+  </footer>
+
+  <!-- Backend first: the data and the maths. -->
+  <script src="../backend/data.js?v=35"></script>
+  <script src="../backend/model.js?v=35"></script>
+  <script src="../backend/sales.js?v=35"></script>
+  <!-- Then the frontend: what the page does. site.js starts everything once all files have loaded. -->
+  <script src="app.js?v=35"></script>
+</body>
+</html>

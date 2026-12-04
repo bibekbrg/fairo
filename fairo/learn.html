@@ -1,0 +1,939 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How Fairo works: a guided walkthrough</title>
+  <!-- A self-playing walkthrough of the whole project. Not part of the website.
+       Open it from the running server: http://localhost:3210/learn.html -->
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("priceproof.theme");
+        if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500..800&family=Inter:wght@400..600&family=Geist+Mono:wght@400..600&display=swap">
+  <style>
+    /* Same colours as the website (frontend/style.css). */
+    :root, [data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #000000; --panel: #0E0E0E; --panel-2: #1A1A1A; --line: #262626; --line-2: #333333;
+      --ink: #F9F9F9; --mute: #A7A7A7; --dim: #808080;
+      --exact: #E85002; --gd: #D9C3AB; --ok: #22C55E; --warn: #EAB308; --bad: #EF4444; --on-accent: #FFFFFF;
+      --shade: rgb(0 0 0 / 0.55);
+    }
+    [data-theme="light"] {
+      color-scheme: light;
+      --bg: #F3F4F5; --panel: #FFFFFF; --panel-2: #EAEBEC; --line: #D6D6D5; --line-2: #C2C2C0;
+      --ink: #1D2846; --mute: #4B5163; --dim: #6B6E76;
+      --exact: #1D2846; --gd: #949492; --ok: #16A34A; --warn: #B7791F; --bad: #DC2626; --on-accent: #FFFFFF;
+      --shade: rgb(29 40 70 / 0.35);
+    }
+    :root { --display: "Plus Jakarta Sans", system-ui, sans-serif; --body: "Inter", system-ui, sans-serif; --mono: "Geist Mono", ui-monospace, monospace; }
+
+    * { box-sizing: border-box; margin: 0; }
+    html * { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+    body { min-height: 100vh; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.55; }
+    button, select { font: inherit; color: inherit; }
+    code, .mono { font-family: var(--mono); font-size: .92em; }
+    :focus-visible { outline: 2px solid var(--exact); outline-offset: 2px; }
+
+    /* Top bar */
+    .top { display: flex; align-items: center; gap: 14px; padding: 14px clamp(16px, 3vw, 32px); border-bottom: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 700; font-size: 18px; color: var(--ink); text-decoration: none; }
+    .logo-bg { fill: var(--exact); } .logo-f { fill: var(--on-accent); }
+    .top-title { color: var(--mute); font-size: 14px; }
+    @media (max-width: 559px) { .top-title { display: none; } }
+    .top-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+    .icon-btn { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid var(--line-2); border-radius: 50%; background: none; cursor: pointer; }
+    .link-btn { white-space: nowrap; padding: 8px 16px; border: 1px solid var(--line-2); border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--ink); text-decoration: none; }
+    [data-theme="dark"] .sun, [data-theme="light"] .moon { display: none; }
+
+    /* Chapters */
+    .chapters { display: flex; gap: 6px; overflow-x: auto; padding: 14px clamp(16px, 3vw, 32px) 0; }
+    .chapters button { flex: none; padding: 7px 14px; border: 1px solid var(--line); border-radius: 999px; background: none; font-size: 13px; color: var(--mute); cursor: pointer; white-space: nowrap; }
+    .chapters button[aria-current="true"] { border-color: var(--exact); color: var(--ink); background: color-mix(in srgb, var(--exact) 14%, transparent); }
+
+    /* Main layout */
+    .main { display: grid; gap: 20px; padding: 16px clamp(16px, 3vw, 32px) 24px; }
+    @media (min-width: 1000px) { .main { grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr); align-items: start; } }
+
+    .stage { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); aspect-ratio: 16 / 10; }
+    @media (max-width: 559px) { .stage { aspect-ratio: 4 / 5; } }
+    .frame { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: var(--bg); }
+    .spot { position: absolute; border: 3px solid var(--exact); border-radius: 14px; box-shadow: 0 0 0 9999px var(--shade); pointer-events: none; transition: left .45s ease, top .45s ease, width .45s ease, height .45s ease; }
+    .art { position: absolute; inset: 0; overflow: auto; padding: clamp(18px, 3.4vw, 44px); display: flex; flex-direction: column; justify-content: center; gap: 18px; }
+    .no-frame { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--mute); }
+
+    .side { display: flex; flex-direction: column; gap: 14px; }
+    .where { font-size: 13px; color: var(--mute); }
+    .where b { color: var(--ink); font-weight: 600; }
+    .scene-title { font-family: var(--display); font-size: clamp(26px, 3vw, 34px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; }
+    .captions { display: flex; flex-direction: column; gap: 4px; }
+    .captions p { padding: 6px 10px; border-left: 3px solid transparent; border-radius: 4px; color: var(--mute); cursor: pointer; }
+    .captions p:hover { color: var(--ink); }
+    .captions p.now { border-left-color: var(--exact); background: var(--panel-2); color: var(--ink); }
+    .captions p.past { color: var(--dim); }
+    .captions code { color: var(--ink); }
+
+    /* Controls */
+    .controls { position: sticky; bottom: 0; display: grid; gap: 10px; padding: 12px clamp(16px, 3vw, 32px) 16px; border-top: 1px solid var(--line); background: var(--bg); }
+    .bar { display: flex; gap: 3px; height: 8px; }
+    .bar button { flex: 1; padding: 0; border: 0; border-radius: 3px; background: var(--line-2); cursor: pointer; overflow: hidden; }
+    .bar button i { display: block; height: 100%; width: 0; background: var(--exact); }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border: 1px solid var(--line-2); border-radius: 999px; background: none; font-weight: 600; font-size: 14px; cursor: pointer; }
+    .btn.play { min-width: 120px; justify-content: center; border-color: var(--exact); background: var(--exact); color: var(--on-accent); }
+    .count { font-family: var(--mono); font-size: 13px; color: var(--mute); }
+    .opts { display: flex; align-items: center; gap: 10px; margin-left: auto; font-size: 13px; color: var(--mute); }
+    .opts select { padding: 6px 8px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel); }
+    .opts label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .keys { font-size: 12px; color: var(--dim); }
+    @media (max-width: 559px) { .keys { display: none; } .opts { margin-left: 0; } }
+
+    /* Drawings. [data-at] parts light up when the voice reaches that sentence. */
+    [data-at] { opacity: .22; transition: opacity .4s, border-color .4s; }
+    [data-at].on { opacity: 1; }
+    .h { font-family: var(--display); font-weight: 700; font-size: clamp(18px, 2.2vw, 24px); letter-spacing: -0.02em; }
+    .sub { color: var(--mute); font-size: 14px; }
+    .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    .flow.col { flex-direction: column; align-items: stretch; gap: 8px; }
+    .box { flex: 1; min-width: 150px; padding: 16px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel-2); }
+    .box.on { border-color: var(--exact); }
+    .box b { display: block; font-family: var(--display); font-size: 18px; }
+    .box span { display: block; margin-top: 2px; font-family: var(--mono); font-size: 13px; color: var(--exact); }
+    .box small { display: block; margin-top: 4px; color: var(--mute); font-size: 13px; }
+    .arrow { flex: none; color: var(--dim); font-style: normal; font-size: 20px; }
+    .flow.col .arrow { align-self: center; transform: rotate(90deg); }
+    .note { padding: 12px 16px; border: 1px dashed var(--line-2); border-radius: 12px; color: var(--mute); font-size: 14px; }
+    .tree { font-family: var(--mono); font-size: clamp(12px, 1.4vw, 15px); line-height: 1.9; }
+    .tree div { display: grid; grid-template-columns: minmax(0, 22ch) 1fr; gap: 12px; }
+    .tree .d1 > :first-child { padding-left: 2ch; } .tree .d2 > :first-child { padding-left: 4ch; }
+    .tree em { font-style: normal; color: var(--mute); font-family: var(--body); }
+    .tree strong { color: var(--exact); font-weight: 500; }
+    pre.code { overflow-x: auto; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font-family: var(--mono); font-size: clamp(11px, 1.3vw, 13.5px); line-height: 1.65; }
+    pre.code .c { color: var(--dim); }
+    pre.code mark { background: none; color: var(--exact); }
+    .file { font-family: var(--mono); font-size: 12px; color: var(--dim); }
+    .grid-table { display: grid; gap: 6px; overflow-x: auto; }
+    .cells { display: flex; gap: 6px; }
+    .cell { flex: 1; min-width: 64px; padding: 10px 8px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel-2); text-align: center; }
+    .cell small { display: block; font-size: 11px; color: var(--mute); }
+    .cell b { display: block; margin-top: 2px; font-family: var(--mono); font-weight: 500; font-size: clamp(13px, 1.6vw, 17px); }
+    .cell.hot b { color: var(--exact); }
+    .formula { font-family: var(--mono); font-size: clamp(14px, 2vw, 22px); line-height: 1.7; }
+    .formula .w { color: var(--exact); }
+    .formula .lg { color: var(--gd); }
+    .bars { display: grid; gap: 10px; }
+    .bars div { display: grid; grid-template-columns: 110px 1fr 70px; align-items: center; gap: 10px; font-size: 14px; }
+    .bars i { display: block; height: 14px; border-radius: 4px; background: var(--exact); }
+    .bars i.b { background: var(--gd); }
+    .big-num, .box .big-num { display: block; margin-top: 4px; font-family: var(--mono); font-size: clamp(26px, 3.6vw, 40px); font-weight: 500; letter-spacing: -0.04em; color: var(--ink); }
+    .dots { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; max-width: 360px; }
+    .dots i { aspect-ratio: 1; border-radius: 50%; background: var(--exact); }
+    .dots i.hide { background: var(--line-2); }
+    .dots.reveal i.hide { background: var(--gd); }
+    .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 14px; color: var(--mute); }
+    .legend i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 50%; vertical-align: -1px; }
+    .scale { position: relative; height: 54px; border-radius: 12px; overflow: hidden; display: grid; grid-template-columns: 2fr 1fr 2fr; }
+    .scale div { display: grid; place-items: center; font-weight: 600; font-size: 14px; }
+    .scale .z1 { background: color-mix(in srgb, var(--bad) 22%, transparent); color: var(--bad); }
+    .scale .z2 { background: color-mix(in srgb, var(--ok) 22%, transparent); color: var(--ok); }
+    .scale .z3 { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
+    .ticks { display: grid; grid-template-columns: 2fr 1fr 2fr; font-family: var(--mono); font-size: 12px; color: var(--dim); }
+    .ticks span:nth-child(2) { display: flex; justify-content: space-between; }
+    .swatches { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .sw { padding: 14px; border: 1px solid var(--line-2); border-radius: 14px; }
+    .sw p { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 13px; margin-top: 6px; }
+    .sw i { width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--line-2); }
+    .steps { display: grid; gap: 8px; padding: 0; list-style: none; counter-reset: s; }
+    .steps li { display: flex; gap: 12px; padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel-2); font-size: 15px; }
+    .steps li::before { counter-increment: s; content: counter(s); flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--exact); color: var(--on-accent); font-size: 12px; font-weight: 700; }
+    .quote { padding: 22px; border-left: 4px solid var(--exact); border-radius: 6px; background: var(--panel-2); font-size: clamp(16px, 1.9vw, 20px); line-height: 1.6; }
+    .quote p + p { margin-top: 6px; }
+    .hill { width: 100%; max-width: 560px; height: auto; }
+    .hill .curve { fill: none; stroke: var(--line-2); stroke-width: 3; }
+    .hill .step { fill: var(--gd); }
+    .hill .jump { fill: none; stroke: var(--exact); stroke-width: 2.5; stroke-dasharray: 6 6; }
+    .hill text { font-family: var(--body); font-size: 14px; fill: var(--mute); }
+    .hill .low { fill: var(--exact); }
+    .playing .hill .step { animation: pop 6s infinite both; }
+    @keyframes pop { 0% { opacity: 0; } 8%, 85% { opacity: 1; } 100% { opacity: 0; } }
+
+    @media (prefers-reduced-motion: reduce) {
+      .spot, [data-at] { transition: none; }
+      .playing .hill .step { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="frontend/index.html" aria-label="Open the Fairo website">
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" class="logo-bg"/><g class="logo-f"><rect x="8.5" y="8" width="4" height="16" rx="2"/><rect x="14.5" y="9" width="9" height="4" rx="2"/><rect x="14.5" y="16" width="9" height="4" rx="2"/></g></svg>
+      fairo
+    </a>
+    <span class="top-title">How it works, step by step</span>
+    <div class="top-right">
+      <button type="button" class="icon-btn" id="theme" aria-label="Switch theme">
+        <svg class="moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/></svg>
+        <svg class="sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+      <a class="link-btn" href="frontend/index.html">Open the site</a>
+    </div>
+  </header>
+
+  <nav class="chapters" id="chapters" aria-label="Chapters"></nav>
+
+  <main class="main">
+    <div class="stage" id="stage">
+      <iframe class="frame" id="frame" title="The Fairo website" tabindex="-1"></iframe>
+      <div class="spot" id="spot" hidden></div>
+      <div class="art" id="art" hidden></div>
+    </div>
+    <section class="side" aria-live="polite">
+      <p class="where" id="where"></p>
+      <h1 class="scene-title" id="title"></h1>
+      <div class="captions" id="captions"></div>
+    </section>
+  </main>
+
+  <footer class="controls">
+    <div class="bar" id="bar"></div>
+    <div class="row">
+      <button type="button" class="btn" id="prev" aria-label="Previous scene">Back</button>
+      <button type="button" class="btn play" id="play">Play</button>
+      <button type="button" class="btn" id="next" aria-label="Next scene">Next</button>
+      <span class="count" id="count"></span>
+      <div class="opts">
+        <label><input type="checkbox" id="voice" checked> Voice</label>
+        <select id="rate" aria-label="Speed">
+          <option value="0.85">Slow</option>
+          <option value="1" selected>Normal</option>
+          <option value="1.2">Fast</option>
+        </select>
+      </div>
+    </div>
+    <p class="keys">Space: play or pause. Left and right arrows: back and next. Click any sentence to start from there.</p>
+  </footer>
+
+<script>
+// ===================================================================
+// The scenes. Each scene has a chapter, a title and sentences to say.
+// "site" shows the real website with one part outlined.
+// "art" shows a drawing. Parts with data-at="n" light up at sentence n.
+// Words in `backticks` show as code and are read out without the marks.
+// ===================================================================
+
+const SCENES = [
+  // ---------- 1. The idea ----------
+  { ch: "The idea", title: "Welcome to Fairo", site: { page: "index", spot: "#top", top: true },
+    say: [
+      "This is Fairo. It tells you if a shop's offer for your used phone is fair.",
+      "This walkthrough goes through the whole project, one part at a time.",
+      "On the left you see the real website. The outlined box shows what we are talking about.",
+      "Press pause at any time. Use Back and Next, or click a chapter at the top.",
+    ] },
+  { ch: "The idea", title: "The problem it solves", site: { page: "index", spot: "#shot" },
+    say: [
+      "Shops often offer too little for used phones.",
+      "Here is an example. Riya has an iPhone 16 with 128 gigabytes, in good condition.",
+      "A shop offers her 24,000 rupees.",
+      "Fairo says a fair price is about 50,896 rupees. So the offer is too low.",
+      "Everything on this site exists to answer one question: is this offer fair?",
+    ] },
+
+  // ---------- 2. The structure ----------
+  { ch: "Structure", title: "Three parts", art: () => `
+      <p class="h">Data in, formula learned, price shown</p>
+      <div class="flow">
+        <div class="box" data-at="1"><b>Data</b><span>sales.js</span><small>6,314 real prices</small></div>
+        <i class="arrow" data-at="2">→</i>
+        <div class="box" data-at="2"><b>Maths</b><span>model.js</span><small>learns the price formula</small></div>
+        <i class="arrow" data-at="3">→</i>
+        <div class="box" data-at="3"><b>Website</b><span>app.js + index.html</span><small>shows the price to you</small></div>
+      </div>
+      <p class="note" data-at="4">All three run inside your browser. No server. No database.</p>`,
+    say: [
+      "The project has three parts.",
+      "First, the data: 6,314 real used phone prices.",
+      "Second, the maths: it learns a price formula from that data.",
+      "Third, the website: it shows the price to you.",
+      "All three run inside your browser. There is no server and no database.",
+    ] },
+  { ch: "Structure", title: "Only nine files", art: () => `
+      <div class="tree">
+        <div><span>fairo/</span></div>
+        <div class="d1" data-at="1"><strong>backend/</strong><em>the data and the maths</em></div>
+        <div class="d2" data-at="2"><span>sales.js</span><em>the data: 6,314 prices</em></div>
+        <div class="d2" data-at="2"><span>update_prices.py</span><em>collects fresh prices</em></div>
+        <div class="d2" data-at="2"><span>data.js</span><em>reads the data</em></div>
+        <div class="d2" data-at="2"><span>model.js</span><em>the maths</em></div>
+        <div class="d1" data-at="3"><strong>frontend/</strong><em>what you see</em></div>
+        <div class="d2" data-at="4"><span>index.html</span><em>the main page</em></div>
+        <div class="d2" data-at="4"><span>deep.html</span><em>the Deep check page</em></div>
+        <div class="d2" data-at="5"><span>style.css</span><em>all the styles</em></div>
+        <div class="d2" data-at="5"><span>app.js</span><em>all the main page code</em></div>
+        <div class="d2" data-at="5"><span>deep.js</span><em>the Deep check code</em></div>
+      </div>`,
+    say: [
+      "There are only nine files, in two folders.",
+      "The backend folder holds the data and the maths.",
+      "`sales.js` is the data. `update_prices.py` collects fresh prices. `data.js` reads the data. `model.js` does the maths.",
+      "The frontend folder holds what you see.",
+      "`index.html` is the main page. `deep.html` is the Deep check page.",
+      "`style.css` has all the styles. `app.js` has all the code for the main page. `deep.js` has the code for the Deep check page.",
+    ] },
+  { ch: "Structure", title: "How the page starts", art: () => `
+      <div class="flow" data-at="1">
+        <div class="box"><span>1</span><b>data.js</b></div><i class="arrow">→</i>
+        <div class="box"><span>2</span><b>model.js</b></div><i class="arrow">→</i>
+        <div class="box"><span>3</span><b>sales.js</b></div><i class="arrow">→</i>
+        <div class="box"><span>4</span><b>app.js</b></div>
+      </div>
+      <pre class="code" data-at="3"><span class="c">// app.js, part 1: runs once every file has loaded</span>
+document.addEventListener("DOMContentLoaded", () => {
+  <span class="c">// theme, animations, the form, the charts ...</span>
+  setupChecker();
+  setupMaths();
+  <mark>setData(savedData() || sampleData());</mark>
+});</pre>
+      <pre class="code" data-at="4"><span class="c">// Learn the formula, then redraw every part</span>
+function setData(next) {
+  data = next;
+  ds = buildDataset(data.rows);   <span class="c">// phones become numbers</span>
+  normal = fitNormal(ds);         <span class="c">// method 1</span>
+  gd = fitGD(ds);                 <span class="c">// method 2</span>
+  hold = holdout(ds);             <span class="c">// the fair test</span>
+  <span class="c">// ... draw the hero, the checker, the charts</span>
+}</pre>`,
+    say: [
+      "When you open the page, the browser loads the scripts in a fixed order.",
+      "First `data.js`, then `model.js`, then `sales.js`, and last `app.js`.",
+      "Each file can use what the earlier files made. That is why the order matters.",
+      "When everything has loaded, `app.js` runs its start block. It sets up the theme, the animations, the form and the charts.",
+      "Then it calls `setData`. This learns the formula and draws every part of the page.",
+    ] },
+
+  // ---------- 3. The data ----------
+  { ch: "The data", title: "One row of data", art: () => `
+      <p class="file">backend/sales.js</p>
+      <div class="grid-table" data-at="1">
+        <div class="cells">
+          <div class="cell" data-at="2"><small>brand</small><b>Apple</b></div>
+          <div class="cell" data-at="2"><small>model</small><b>iPhone 16</b></div>
+          <div class="cell" data-at="3"><small>announced</small><b>9-Sep-24</b></div>
+          <div class="cell" data-at="3"><small>age_years</small><b>2.2</b></div>
+        </div>
+        <div class="cells">
+          <div class="cell" data-at="2"><small>storage_gb</small><b>128</b></div>
+          <div class="cell" data-at="2"><small>condition</small><b>Excellent</b></div>
+          <div class="cell hot" data-at="2"><small>price_inr</small><b>52,800</b></div>
+          <div class="cell" data-at="3"><small>new_price_inr</small><b>89,900</b></div>
+          <div class="cell hot" data-at="4"><small>kind</small><b>sell</b></div>
+        </div>
+      </div>
+      <pre class="code" data-at="1">brand,model,announced,age_years,storage_gb,condition,price_inr,new_price_inr,kind
+Apple,Apple iPhone 16,9-Sep-24,2.2,128,Excellent,52800,89900,sell</pre>`,
+    say: [
+      "Open `sales.js`. It holds a CSV table inside a JavaScript string.",
+      "Each line is one phone price.",
+      "This line says: a shop pays 52,800 rupees for an iPhone 16 with 128 gigabytes, in top condition.",
+      "It also says the phone cost 89,900 rupees when new, and came out 2.2 years ago.",
+      "The last column, kind, says if this is what a shop pays, or what a shop sells for.",
+    ] },
+  { ch: "The data", title: "Two kinds of price", art: () => `
+      <div class="flow">
+        <div class="box" data-at="1"><b>sell</b><span>1,239 rows</span><small>What a shop pays you for your phone</small></div>
+        <div class="box" data-at="2"><b>refurb</b><span>5,075 rows</span><small>What a shop charges when it sells a repaired phone</small></div>
+      </div>
+      <div class="bars" data-at="3">
+        <div><span>Shop sells for</span><i style="width:100%"></i><span class="mono">100%</span></div>
+        <div><span>Shop pays you</span><i class="b" style="width:68%"></i><span class="mono">about 68%</span></div>
+      </div>`,
+    say: [
+      "There are two kinds of price in the data.",
+      "Sell means what a shop pays you. There are 1,239 of these.",
+      "Refurb means what a shop charges when it sells a repaired phone. There are 5,075 of these.",
+      "Shops sell for more than they pay. The model learns this gap, so it can always show what a seller really gets.",
+    ] },
+  { ch: "The data", title: "Where the prices come from", art: () => `
+      <div class="flow col">
+        <div class="box" data-at="2"><b>Read the store's list of product pages</b><small>Keep only phones from ten brands. Skip tablets, watches and earbuds.</small></div>
+        <i class="arrow" data-at="3">→</i>
+        <div class="box" data-at="3"><b>Open each phone page</b><small>Read the refurbished prices and what the store pays to buy it</small></div>
+        <i class="arrow" data-at="4">→</i>
+        <div class="box" data-at="4"><b>Write sales.js</b><small>6,314 rows, ready for the website</small></div>
+      </div>
+      <pre class="code" data-at="4">python backend/update_prices.py</pre>`,
+    say: [
+      "The prices come from the public website of a large Indian resale store.",
+      "The Python script, `update_prices.py`, does the collecting.",
+      "It reads the store's list of product pages, and keeps only phones from ten brands.",
+      "Then it opens each phone page and reads the prices.",
+      "Last, it writes everything into `sales.js`. Run it again any time to get fresh prices. It takes about fifteen minutes.",
+    ] },
+  { ch: "The data", title: "Your own data", site: { page: "index", spot: "#data" },
+    say: [
+      "The Past sales panel shows all the data as dots. Each dot is one price.",
+      "You can also upload your own CSV file here. The model learns again from your file.",
+      "Try a messy file shows what happens with bad data. Bad rows are skipped, and each one gets a reason.",
+    ] },
+
+  // ---------- 4. The maths ----------
+  { ch: "The maths", title: "A phone becomes numbers", art: () => `
+      <p class="sub">Apple iPhone 16, 128 GB, Good, 2.2 years old, ₹89,900 new, a shop buys it</p>
+      <div class="grid-table">
+        <div class="cells">
+          <div class="cell" data-at="1"><small>start</small><b>1</b></div>
+          <div class="cell hot" data-at="2"><small>age</small><b>2.2</b></div>
+          <div class="cell hot" data-at="2"><small>log₂ storage</small><b>7</b></div>
+          <div class="cell" data-at="3"><small>9 brands</small><b>0 … 0</b></div>
+        </div>
+        <div class="cells">
+          <div class="cell hot" data-at="3"><small>Good?</small><b>1</b></div>
+          <div class="cell" data-at="3"><small>Fair?</small><b>0</b></div>
+          <div class="cell hot" data-at="5"><small>log new price</small><b>11.41</b></div>
+          <div class="cell hot" data-at="5"><small>shop buys?</small><b>1</b></div>
+        </div>
+      </div>
+      <p class="note" data-at="4">Apple and Excellent are the base. They are all zeros.</p>
+      <p class="file" data-at="1">backend/data.js, function encodeRow</p>`,
+    say: [
+      "The maths cannot read words like Apple or Good. It needs numbers.",
+      "The function `encodeRow`, in `data.js`, turns each phone into a list of 16 numbers.",
+      "Age stays as a number. Storage becomes log base 2, so 128 gigabytes becomes 7.",
+      "Brand and condition become zeros and ones. For example: is it Samsung? One means yes, zero means no.",
+      "Apple and Excellent are the base, so they are all zeros.",
+      "The last two numbers are the log of the new price, and a one when a shop is buying.",
+    ] },
+  { ch: "The maths", title: "The price formula", art: () => `
+      <p class="formula" data-at="1"><span class="lg" data-at="3">log(price)</span> = <span class="w">w₀</span> + <span class="w">w₁</span>·age + <span class="w">w₂</span>·storage + <span class="w">w₃</span>·Samsung + … + <span class="w">w₁₅</span>·shop buys</p>
+      <p class="sub" data-at="2">This is called linear regression: multiply each number by its weight, then add them up.</p>
+      <div class="bars" data-at="4">
+        <div><span>₹1,00,000 phone</span><i style="width:96%"></i><span class="mono">−4%</span></div>
+        <div><span>₹10,000 phone</span><i class="b" style="width:96%"></i><span class="mono">−4%</span></div>
+      </div>
+      <p class="note" data-at="5">The job: find the 16 best weights.</p>`,
+    say: [
+      "Now the model needs a formula that turns those 16 numbers into a price.",
+      "It gives each number a weight. Then it multiplies and adds them up. This is called linear regression.",
+      "The formula gives the log of the price, not the price itself.",
+      "Why? Phones lose value by a percent, not by a fixed amount. With log, each weight becomes a percent change.",
+      "A one lakh phone and a ten thousand rupee phone both lose about the same percent each year.",
+      "So the whole job of the model is to find the 16 best weights.",
+    ] },
+  { ch: "The maths", title: "Method 1: the normal equation", site: { page: "index", spot: ".method.exact" },
+    say: [
+      "The model finds the weights in two different ways.",
+      "The first way is the normal equation.",
+      "It is one exact calculation. It solves for the best weights in a single step.",
+      "Think of solving 2 x equals 10. You get x equals 5 at once.",
+      "In `model.js`, this is the function `fitNormal`.",
+    ] },
+  { ch: "The maths", title: "Method 2: gradient descent", art: () => `
+      <svg class="hill" viewBox="0 0 560 300" role="img" aria-label="A ball steps down a curve to its lowest point">
+        <path class="curve" d="M30 40 Q280 520 530 40"/>
+        <path class="jump" d="M60 30 C 160 -10, 260 120, 280 262" data-at="0"/>
+        <text x="74" y="22" data-at="0">normal equation: one jump</text>
+        ${[[50,74],[80,118],[110,157],[140,190],[170,217],[200,238],[230,253],[255,261]].map(([x, y], k) =>
+          `<circle class="step" cx="${x}" cy="${y}" r="8" style="animation-delay:${k * .5}s" data-at="2"/>`).join("")}
+        <circle class="low" cx="280" cy="263" r="7"/>
+        <text x="300" y="290">lowest error</text>
+        <text x="40" y="290" data-at="2">gradient descent: small steps</text>
+      </svg>
+      <p class="file" data-at="4">backend/model.js, function gradientDescent</p>`,
+    say: [
+      "The second way is gradient descent.",
+      "It starts with every weight at zero, and checks the error.",
+      "Then it moves each weight a small step in the direction that lowers the error.",
+      "It does this again and again, like walking down a hill in fog. Always downhill.",
+      "Here it takes about 760 steps. In `model.js`, this is the function `gradientDescent`.",
+    ] },
+  { ch: "The maths", title: "Watch it train", site: { page: "index", spot: "#loss-chart", train: "always" },
+    say: [
+      "On the website, press Train to watch it happen.",
+      "This chart shows the error at each step. It drops fast, then flattens at the bottom.",
+      "The dashed line is the exact answer from the normal equation.",
+      "Gradient descent walks down until it meets that line.",
+    ] },
+  { ch: "The maths", title: "Both methods agree", site: { page: "index", spot: "#race", train: "once" },
+    say: [
+      "This chart shows each weight, found both ways.",
+      "One dot is from the normal equation. The other is from gradient descent.",
+      "They sit on top of each other. They differ by less than two in a million.",
+      "When two different methods give the same answer, we can trust the maths.",
+    ] },
+  { ch: "The maths", title: "What the weights mean", site: { page: "index", spot: "#learned", up: 1, train: "once" },
+    say: [
+      "Each weight has a plain meaning.",
+      "Each year of age takes about 4 percent off the price.",
+      "Each time storage doubles, the price goes up about 7 percent.",
+      "And a shop pays about 32 percent less than it charges for a refurbished phone.",
+      "This panel shows all of them in plain words.",
+    ] },
+  { ch: "The maths", title: "The error bowl", site: { page: "index", spot: "#bowl", up: 1, train: "once" },
+    say: [
+      "Why do both methods land on the same point?",
+      "Draw the error for every choice of two weights, and you get a bowl.",
+      "A bowl has only one lowest point.",
+      "The normal equation jumps straight to it. Gradient descent rolls down into it.",
+    ] },
+  { ch: "The maths", title: "A fair test", art: () => `
+      <div class="dots ${""}" id="dots">${Array.from({ length: 50 }, (_, k) => `<i class="${k % 5 === 4 ? "hide" : ""}"></i>`).join("")}</div>
+      <div class="legend">
+        <span data-at="1"><i style="background:var(--exact)"></i>80%: the model learns from these</span>
+        <span data-at="0"><i style="background:var(--gd)"></i>20%: hidden, used only for the test</span>
+      </div>
+      <div class="flow">
+        <div class="box" data-at="3"><small>average error</small><span class="big-num">18.1%</span></div>
+        <div class="box" data-at="3"><small>R² (1 is perfect)</small><span class="big-num">0.85</span></div>
+      </div>`,
+    say: [
+      "To test the model fairly, we hide 20 percent of the phones. That is 1,263 rows.",
+      "The model learns from the other 80 percent only.",
+      "Then it guesses the prices of the hidden phones, and we compare with the real prices.",
+      "On average, the guess is 18 percent off. The R squared is 0.85, where 1 would be perfect.",
+    ] },
+  { ch: "The maths", title: "The test on the site", site: { page: "index", spot: "#holdout", up: 1, train: "once" },
+    say: [
+      "This panel runs that test on the website.",
+      "Each dot is a hidden phone. Dots near the dashed line were priced well.",
+      "In `model.js`, this is the function `holdout`.",
+    ] },
+
+  // ---------- 5. The price checker ----------
+  { ch: "Price checker", title: "Check your phone", site: { page: "index", spot: "#check", top: true },
+    say: [
+      "This is the main tool: Check your phone.",
+      "You pick the brand, the model, the storage and the condition. Then you type the offer.",
+      "The dropdowns are built by hand in `app.js`, part 3, so they also work with the keyboard.",
+      "Every time you change something, the function `renderChecker` runs again.",
+    ] },
+  { ch: "Price checker", title: "From your phone to a price", art: () => `
+      <div class="flow col">
+        <div class="box" data-at="1"><b>renderChecker</b><span>app.js, part 3</span><small>collects your answers</small></div>
+        <i class="arrow" data-at="2">→</i>
+        <div class="box" data-at="2"><b>estimate</b><span>model.js</span><small>phone to 16 numbers, into the formula, plus a range</small></div>
+        <i class="arrow" data-at="4">→</i>
+        <div class="box" data-at="4"><b>anchorToQuote</b><span>model.js</span><small>uses a real shop quote when there is one</small></div>
+        <i class="arrow" data-at="5">→</i>
+        <div class="box" data-at="5"><b>offerVerdict</b><span>model.js</span><small>Too low, Fair or Above market</small></div>
+      </div>`,
+    say: [
+      "Here is what happens inside.",
+      "`renderChecker` collects your answers.",
+      "`estimate`, in `model.js`, turns your phone into 16 numbers and puts them into the formula.",
+      "It also makes a range, from how far off the formula usually is.",
+      "If the data has a real shop quote for that exact phone, `anchorToQuote` starts from the quote.",
+      "Last, `offerVerdict` compares the offer with the fair price.",
+    ] },
+  { ch: "Price checker", title: "The verdict", art: () => `
+      <div class="scale" data-at="0">
+        <div class="z1" data-at="1">Too low</div>
+        <div class="z2" data-at="3">Fair</div>
+        <div class="z3" data-at="2">Above market</div>
+      </div>
+      <div class="ticks"><span></span><span><b>−10%</b><b>+10%</b></span><span></span></div>
+      <pre class="code" data-at="4"><span class="c">// backend/model.js</span>
+function offerVerdict(offerInr, priceInr) {
+  const diffPct = ((offerInr - priceInr) / priceInr) * 100;
+  return { offerInr, diffPct, label: <mark>diffPct &lt; -10 ? "Too low"</mark> : diffPct &gt; 10 ? "Above market" : "Fair" };
+}</pre>`,
+    say: [
+      "The verdict has three answers.",
+      "More than 10 percent below the fair price is Too low.",
+      "More than 10 percent above is Above market.",
+      "Anything in between is Fair.",
+      "Riya's offer of 24,000 is 53 percent below 50,896. So it is too low, and the site tells her to ask for at least 32,632.",
+    ] },
+  { ch: "Price checker", title: "Copy result", site: { page: "index", spot: "#share" },
+    say: [
+      "The Copy result button copies a short summary.",
+      "It lists the phone, the fair price, the usual range and the offer. You can paste it into any chat.",
+    ] },
+
+  // ---------- 6. Deep check ----------
+  { ch: "Deep check", title: "The Deep check page", site: { page: "deep", spot: ".deep-grid" },
+    say: [
+      "The Deep check button at the top opens a second page.",
+      "It asks more questions, one step at a time, like a resale store does.",
+      "First the phone. Then three yes or no questions. Then the screen and body, the problems, and the extras.",
+      "The panel on the right keeps a list of your answers.",
+    ] },
+  { ch: "Deep check", title: "How the deep price works", art: () => `
+      <div class="flow col">
+        <div class="box" data-at="0"><small>start: top condition, or a real quote</small><span class="big-num">₹52,800</span></div>
+        <div class="box" data-at="1"><small>broken screen</small><span class="big-num">× 0.70</span></div>
+        <div class="box" data-at="2"><small>charging port not working</small><span class="big-num">× 0.90</span></div>
+        <div class="box" data-at="2"><small>result: 63% is left, not 60%</small><span class="big-num">₹33,264</span></div>
+      </div>
+      <p class="note" data-at="4">These shares are rules of thumb, set at the top of deep.js. They are not learned from data.</p>`,
+    say: [
+      "The start price is the model's price for the phone in top condition. If a real quote exists, it starts from that.",
+      "Each problem then takes a fixed share off. A broken screen takes 30 percent off.",
+      "The cuts multiply. A 30 percent cut and a 10 percent cut leave 63 percent, not 60.",
+      "Extras, like the box or the bill, add a little back.",
+      "These shares are rules of thumb. They are not learned from data, and the page says so.",
+    ] },
+
+  // ---------- 7. The look ----------
+  { ch: "The look", title: "One style file, two themes", art: () => `
+      <div class="swatches">
+        <div class="sw" data-at="2"><b>Dark</b>
+          <p><i style="background:#000000"></i>--bg</p><p><i style="background:#F9F9F9"></i>--ink</p>
+          <p><i style="background:#E85002"></i>--exact</p><p><i style="background:#EF4444"></i>--bad</p></div>
+        <div class="sw" data-at="2"><b>Light</b>
+          <p><i style="background:#F3F4F5"></i>--bg</p><p><i style="background:#1D2846"></i>--ink</p>
+          <p><i style="background:#1D2846"></i>--exact</p><p><i style="background:#DC2626"></i>--bad</p></div>
+      </div>
+      <pre class="code" data-at="3">&lt;html data-theme="<mark>light</mark>"&gt;   <span class="c">// the theme button changes only this</span>
+.verdict.bad { color: var(--bad); }   <span class="c">// every colour reads a variable</span></pre>`,
+    say: [
+      "All the styles live in `style.css`, in five parts.",
+      "Every colour is a variable, like ink for text, and bad for red.",
+      "There are two sets of colours: one for dark mode and one for light mode.",
+      "The theme button changes one attribute on the page, called data theme. All colours change at once.",
+    ] },
+  { ch: "The look", title: "Fonts and motion", site: { page: "index", spot: ".brands" },
+    say: [
+      "Headings use Plus Jakarta Sans. Text uses Inter. Prices and maths use Geist Mono.",
+      "Motion is kept small: headings rise in, the example card tilts, and brand names slide past.",
+      "Samsung, Apple and Google always land on a white slot in this brand strip.",
+      "If your computer asks for reduced motion, all of this stops.",
+    ] },
+
+  // ---------- 8. What we did ----------
+  { ch: "What we did", title: "How the site grew", art: () => `
+      <ol class="steps">
+        <li data-at="1">Built the model: one formula, solved two ways, with a fair test</li>
+        <li data-at="2">Swapped sample data for 6,314 real resale prices, ten brands, Realme included</li>
+        <li data-at="3">Changed the price to what a shop really pays, so old phones are not priced like new</li>
+        <li data-at="4">Added real shop quotes and the Deep check page</li>
+        <li data-at="5">Clearer words: "Too low", and a simple Copy result button</li>
+        <li data-at="6">Merged the files: one style file, one main code file</li>
+      </ol>`,
+    say: [
+      "Here is how the site grew, step by step.",
+      "We built the model: one formula, solved two ways, with a fair test on hidden phones.",
+      "We swapped the sample data for 6,314 real resale prices, across ten brands, including Realme.",
+      "We changed the price to what a shop really pays, so a six month old phone is not priced like a new one.",
+      "We added real shop quotes, and the Deep check page with step by step questions.",
+      "We made the words clearer: Too low instead of lowball, and a simple Copy result button.",
+      "Last, we merged the files: one style file and one main code file.",
+    ] },
+  { ch: "What we did", title: "Change it yourself", art: () => `
+      <div class="flow col">
+        <div class="box" data-at="0"><b>A colour</b><span>style.css, part 1, the top</span></div>
+        <div class="box" data-at="1"><b>Text on the main page</b><span>index.html</span></div>
+        <div class="box" data-at="2"><b>Verdict words or the 10% rule</b><span>model.js, offerVerdict</span></div>
+        <div class="box" data-at="3"><b>How much a crack takes off</b><span>deep.js, the top</span></div>
+        <div class="box" data-at="4"><b>New prices</b><span>python backend/update_prices.py</span></div>
+      </div>`,
+    say: [
+      "To change a colour, go to the top of `style.css`.",
+      "To change text on the main page, go to `index.html`.",
+      "To change the verdict words or the 10 percent rule, go to `offerVerdict` in `model.js`.",
+      "To change how much a crack takes off, go to the top of `deep.js`.",
+      "To get new prices, run `update_prices.py`.",
+    ] },
+  { ch: "What we did", title: "Say it in 30 seconds", art: () => `
+      <div class="quote">
+        <p data-at="1">Shops often offer too little for used phones. We took over six thousand real resale prices.</p>
+        <p data-at="2">The browser learns a formula from them. We solve it two ways, and they agree.</p>
+        <p data-at="3">On phones it never saw, it is 18% off on average.</p>
+        <p data-at="4">You type your offer, and it tells you if it is too low.</p>
+      </div>
+      <p class="sub" data-at="5">More detail: LEARN.md and GUIDE.md</p>`,
+    say: [
+      "If a judge asks what Fairo does, say this.",
+      "Shops often offer too little for used phones. We took over six thousand real resale prices.",
+      "The browser learns a formula from them. We solve it two ways, and they agree.",
+      "On phones it never saw, it is 18 percent off on average.",
+      "You type your offer, and it tells you if it is too low.",
+      "That is the whole project. For more detail, read LEARN.md and GUIDE.md.",
+    ] },
+];
+
+// ===================================================================
+// Player
+// ===================================================================
+
+const $ = (id) => document.getElementById(id);
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const PAGES = { index: "frontend/index.html", deep: "frontend/deep.html?model=Apple+iPhone+16&storage=128" };
+const CHAPTERS = [...new Set(SCENES.map((s) => s.ch))];
+
+let scene = 0;      // which scene is showing
+let line = -1;      // which sentence is being read (-1 = none)
+let playing = false;
+let run = 0;        // changes on every jump, so old timers and voices are ignored
+let timer = 0;
+let page = "";      // which website page the frame shows
+let frameReady = false;
+
+const escHtml = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+const asHtml = (s) => escHtml(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+const asSpeech = (s) => s.replace(/`/g, "").replace(/\.js\b/g, " dot J S").replace(/\.py\b/g, " dot P Y").replace(/\.html\b/g, " dot H T M L").replace(/\.css\b/g, " dot C S S").replace(/_/g, " ");
+
+// ---------- Drawing one scene ----------
+
+function show(n) {
+  scene = Math.max(0, Math.min(SCENES.length - 1, n));
+  const s = SCENES[scene];
+  $("where").innerHTML = `<b>${escHtml(s.ch)}</b>, scene ${scene + 1} of ${SCENES.length}`;
+  $("title").textContent = s.title;
+  $("captions").innerHTML = s.say.map((t, k) => `<p data-k="${k}">${asHtml(t)}</p>`).join("");
+  $("count").textContent = `${scene + 1} / ${SCENES.length}`;
+  document.querySelectorAll("#chapters button").forEach((b) => b.setAttribute("aria-current", String(b.dataset.ch === s.ch)));
+  document.querySelector(`#chapters button[data-ch="${CSS.escape(s.ch)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+
+  if (s.art) {
+    $("art").innerHTML = s.art();
+    $("art").hidden = false;
+    $("frame").style.visibility = "hidden";
+    $("spot").hidden = true;
+  } else {
+    $("art").hidden = true;
+    $("frame").style.visibility = "";
+    openPage(s.site.page);
+  }
+  setLine(line);
+  drawBar();
+}
+
+// Light up the drawing and the caption for sentence k. k = Infinity shows everything.
+function setLine(k) {
+  const all = k === Infinity || k < 0;
+  document.querySelectorAll("#captions p").forEach((p) => {
+    const i = +p.dataset.k;
+    p.classList.toggle("now", !all && i === k);
+    p.classList.toggle("past", !all && i < k);
+  });
+  document.querySelectorAll("#art [data-at]").forEach((e) => e.classList.toggle("on", all || +e.dataset.at <= k));
+  const dots = $("dots");
+  if (dots) dots.classList.toggle("reveal", all || k >= 0);
+  if (!all) document.querySelector("#captions p.now")?.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
+  drawBar();
+}
+
+function drawBar() {
+  const s = SCENES[scene];
+  document.querySelectorAll("#bar button").forEach((b, i) => {
+    const part = i < scene ? 1 : i > scene ? 0 : line < 0 ? 0.04 : Math.min(1, (line + 1) / s.say.length);
+    b.firstChild.style.width = part * 100 + "%";
+  });
+}
+
+// ---------- The real website in the frame ----------
+
+function frameSize() {
+  const stage = $("stage");
+  const w = stage.clientWidth, h = stage.clientHeight;
+  const vw = w < 560 ? 390 : 1280;   // phone layout on small screens, laptop layout on big ones
+  const scale = w / vw;
+  const f = $("frame");
+  f.style.width = vw + "px";
+  f.style.height = h / scale + "px";
+  f.style.transform = `scale(${scale})`;
+  return scale;
+}
+
+function openPage(name) {
+  frameSize();
+  if (page === name && frameReady) { focusSpot(); return; }
+  page = name;
+  frameReady = false;
+  $("spot").hidden = true;
+  $("frame").src = PAGES[name];
+}
+
+$("frame").addEventListener("load", () => {
+  frameReady = true;
+  const doc = frameDoc();
+  if (doc) {
+    doc.documentElement.dataset.theme = document.documentElement.dataset.theme;
+    doc.defaultView.addEventListener("scroll", placeSpot, { passive: true });
+  }
+  // Give the page a moment to build its charts before pointing at them.
+  setTimeout(() => { if (!SCENES[scene].art) focusSpot(); }, 700);
+});
+
+function frameDoc() {
+  try { return $("frame").contentDocument; } catch (e) { return null; }
+}
+
+function target() {
+  const s = SCENES[scene].site;
+  const doc = frameDoc();
+  if (!s || !s.spot || !doc) return null;
+  let el = doc.querySelector(s.spot);
+  for (let k = 0; el && k < (s.up || 0); k++) el = el.parentElement;
+  return el;
+}
+
+function focusSpot() {
+  const s = SCENES[scene].site;
+  const doc = frameDoc();
+  if (!s || !doc) return;
+  // Some panels are empty until the model is trained on the page.
+  const btn = doc.getElementById("train-btn");
+  if (btn && (s.train === "always" || (s.train === "once" && !/again/i.test(btn.textContent)))) btn.click();
+  const el = target();
+  const win = doc.defaultView;
+  if (!el) { $("spot").hidden = true; return; }
+  const r = el.getBoundingClientRect();
+  const view = win.innerHeight;
+  const y = s.top || r.height > view * 0.7
+    ? r.top + win.scrollY - 90                        // tall parts: line up the top below the site's bar
+    : r.top + win.scrollY - (view - r.height) / 2;    // small parts: put them in the middle
+  win.scrollTo({ top: Math.max(0, y), behavior: "instant" });
+  setTimeout(placeSpot, 60);
+  setTimeout(placeSpot, 600);
+}
+
+function placeSpot() {
+  const spot = $("spot");
+  const el = SCENES[scene].art ? null : target();
+  if (!el) { spot.hidden = true; return; }
+  const scale = frameSize();
+  const r = el.getBoundingClientRect();
+  const stage = $("stage");
+  const pad = 6;
+  const left = Math.max(4, r.left * scale - pad);
+  const top = Math.max(4, r.top * scale - pad);
+  const right = Math.min(stage.clientWidth - 4, r.right * scale + pad);
+  const bottom = Math.min(stage.clientHeight - 4, r.bottom * scale + pad);
+  if (right - left < 10 || bottom - top < 10) { spot.hidden = true; return; }
+  Object.assign(spot.style, { left: left + "px", top: top + "px", width: right - left + "px", height: bottom - top + "px" });
+  spot.hidden = false;
+}
+
+window.addEventListener("resize", () => { frameSize(); placeSpot(); });
+setInterval(() => { if (!SCENES[scene].art && frameReady) placeSpot(); }, 400);
+
+// ---------- Voice and timing ----------
+
+let voice = null;
+function pickVoice() {
+  const vs = speechSynthesis.getVoices();
+  voice = vs.find((v) => /en-IN/i.test(v.lang)) || vs.find((v) => /en-GB/i.test(v.lang)) || vs.find((v) => /^en/i.test(v.lang)) || null;
+}
+const canSpeak = "speechSynthesis" in window;
+if (canSpeak) { pickVoice(); speechSynthesis.addEventListener("voiceschanged", pickVoice); }
+else { $("voice").checked = false; $("voice").disabled = true; }
+
+const rate = () => +$("rate").value;
+const readTime = (t) => (1200 + t.split(/\s+/).length * 330) / rate();
+
+function sayLine() {
+  const id = ++run;
+  const s = SCENES[scene];
+  if (line >= s.say.length) {
+    if (scene >= SCENES.length - 1) { stop(); setLine(Infinity); return; }
+    timer = setTimeout(() => { if (id !== run) return; line = 0; show(scene + 1); sayLine(); }, 700);
+    return;
+  }
+  setLine(line);
+  const text = s.say[line];
+  let done = false;
+  const next = () => {
+    if (done || id !== run || !playing) return;
+    done = true;
+    clearTimeout(timer);
+    line++;
+    timer = setTimeout(() => { if (id === run && playing) sayLine(); }, 250);
+  };
+  if ($("voice").checked && canSpeak) {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(asSpeech(text));
+    if (voice) u.voice = voice;
+    u.rate = rate();
+    u.onend = next;
+    u.onerror = next;
+    speechSynthesis.speak(u);
+    timer = setTimeout(next, readTime(text) * 2.5 + 4000);   // safety net if the voice never reports the end
+  } else {
+    timer = setTimeout(next, readTime(text));
+  }
+}
+
+function play() {
+  playing = true;
+  document.body.classList.add("playing");
+  $("play").textContent = "Pause";
+  if (line < 0 || line >= SCENES[scene].say.length) line = 0;
+  sayLine();
+}
+
+function stop() {
+  playing = false;
+  run++;
+  clearTimeout(timer);
+  if (canSpeak) speechSynthesis.cancel();
+  document.body.classList.remove("playing");
+  $("play").textContent = "Play";
+}
+
+function go(n, keepPlaying = playing) {
+  stop();
+  line = keepPlaying ? 0 : -1;
+  show(n);
+  if (keepPlaying) play();
+}
+
+// ---------- Buttons and keys ----------
+
+$("chapters").innerHTML = CHAPTERS.map((c) => `<button type="button" data-ch="${escHtml(c)}">${escHtml(c)}</button>`).join("");
+$("chapters").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (b) go(SCENES.findIndex((s) => s.ch === b.dataset.ch));
+});
+$("bar").innerHTML = SCENES.map((s, i) => `<button type="button" aria-label="Scene ${i + 1}: ${escHtml(s.title)}" title="${escHtml(s.title)}"><i></i></button>`).join("");
+$("bar").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (b) go([...$("bar").children].indexOf(b));
+});
+$("captions").addEventListener("click", (e) => {
+  const p = e.target.closest("p[data-k]");
+  if (!p) return;
+  stop();
+  line = +p.dataset.k;
+  play();
+});
+$("play").addEventListener("click", () => (playing ? stop() : play()));
+$("prev").addEventListener("click", () => go(scene - 1));
+$("next").addEventListener("click", () => go(scene + 1));
+$("voice").addEventListener("change", () => { if (playing) { stop(); play(); } });
+$("rate").addEventListener("change", () => { if (playing) { stop(); play(); } });
+
+$("theme").addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("priceproof.theme", next); } catch (e) {}
+  // Let the website switch too, with its own button, so its charts redraw.
+  const doc = frameDoc();
+  const btn = doc && doc.getElementById("theme-toggle");
+  if (btn && doc.documentElement.dataset.theme !== next) btn.click();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("input, select, textarea")) return;
+  if (e.key === " " || e.key === "k") { e.preventDefault(); playing ? stop() : play(); }
+  else if (e.key === "ArrowRight") go(scene + 1);
+  else if (e.key === "ArrowLeft") go(scene - 1);
+});
+
+if (location.protocol === "file:") {
+  $("frame").style.display = "none";
+  $("stage").insertAdjacentHTML("beforeend", '<p class="no-frame">Open this page from the running server to see the website here: http://localhost:3210/learn.html</p>');
+}
+
+show(0);
+</script>
+</body>
+</html>
