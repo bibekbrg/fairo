@@ -4,7 +4,7 @@
 
 **Try it:** https://bibekbrg.github.io/fairo/
 
-**Watch the 75-second film:** https://bibekbrg.github.io/fairo/fairo/promo.html
+**Watch the 75-second film (with music and a narrator):** https://bibekbrg.github.io/fairo/fairo/promo.html
 
 Built by Team Alpha Coders for the FAST Batch Entrance Hackathon, problem statement 9.
 
