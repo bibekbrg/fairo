@@ -56,11 +56,11 @@
   <div class="start" id="start">
     <div>
       <h1>Fairo: the film</h1>
-      <p>75 seconds. Real data from the app.</p>
+      <p>75 seconds. Real data from the app. Turn your sound up.</p>
       <button class="play-big" id="play-big" type="button">Play</button>
       <div class="keys">
         <kbd>Space</kbd> pause or play &nbsp; <kbd>F</kbd> full screen &nbsp; <kbd>R</kbd> restart<br>
-        <kbd>L</kbd> loop &nbsp; <kbd>←</kbd> <kbd>→</kbd> skip 5 seconds
+        <kbd>M</kbd> sound on or off &nbsp; <kbd>L</kbd> loop &nbsp; <kbd>←</kbd> <kbd>→</kbd> skip 5 seconds
       </div>
     </div>
   </div>
@@ -70,6 +70,7 @@
     <button type="button" id="restart">Restart</button>
     <div class="track" id="track" role="slider" tabindex="0" aria-label="Position in film" aria-valuemin="0" aria-valuemax="75" aria-valuenow="0"><div class="fill" id="fill"></div></div>
     <span class="time" id="time">0:00 / 1:15</span>
+    <button type="button" id="sound" aria-pressed="true">Sound on</button>
     <button type="button" id="loop" aria-pressed="false">Loop</button>
     <button type="button" id="full">Full screen</button>
   </div>
@@ -534,6 +535,238 @@
     ctx.restore();
   }
 
+  // ---------- Sound: music and effects, made in the browser. No audio files. ----------
+  // Sounds are scheduled a little ahead of the film clock, so they stay in time.
+  const Sound = (() => {
+    let ac = null, master, bus, revIn, rev, noise, on = true;
+    const BPM = 112, STEP = 60 / BPM / 4; // one 16th note, in seconds
+
+    function init() {
+      if (ac) return;
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      const comp = ac.createDynamicsCompressor();
+      comp.threshold.value = -14; comp.ratio.value = 4;
+      master = ac.createGain(); master.gain.value = on ? 0.7 : 0;
+      master.connect(comp); comp.connect(ac.destination);
+      // Two seconds of white noise, for drums and whooshes.
+      noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+      const d = noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      // A simple reverb: noise that fades out over 2.5 seconds.
+      rev = ac.createConvolver();
+      const len = Math.floor(ac.sampleRate * 2.5), ir = ac.createBuffer(2, len, ac.sampleRate);
+      for (let c = 0; c < 2; c++) { const ch = ir.getChannelData(c); for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+      rev.buffer = ir;
+      rev.connect(master);
+      freshBus();
+    }
+    // A new bus after each skip, so sounds already scheduled for the old position are cut off.
+    function freshBus() {
+      if (!ac) return;
+      if (bus) { bus.disconnect(); revIn.disconnect(); }
+      bus = ac.createGain(); bus.connect(master);
+      revIn = ac.createGain(); revIn.gain.value = 0.35; revIn.connect(rev);
+    }
+    function out(node, wet = 0) {
+      node.connect(bus);
+      if (wet) { const g = ac.createGain(); g.gain.value = wet; node.connect(g); g.connect(revIn); }
+    }
+    function env(g, at, a, peak, d) {
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(peak, at + a);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + a + d);
+    }
+    function osc(type, f, at, end) { const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, at); o.start(at); o.stop(end); return o; }
+    function noiseSrc(at, end) { const s = ac.createBufferSource(); s.buffer = noise; s.loop = true; s.start(at, Math.random() * 1.5); s.stop(end); return s; }
+    function filter(type, f, q = 1) { const x = ac.createBiquadFilter(); x.type = type; x.frequency.value = f; x.Q.value = q; return x; }
+
+    // ----- Instruments and effects. "at" is the audio clock time to play. -----
+    const v = {
+      kick(at, k = 1) {
+        const o = osc("sine", 150, at, at + 0.5); o.frequency.exponentialRampToValueAtTime(42, at + 0.14);
+        const g = ac.createGain(); env(g, at, 0.003, 0.9 * k, 0.4); o.connect(g); out(g);
+      },
+      snare(at, k = 1) {
+        const s = noiseSrc(at, at + 0.3), f = filter("bandpass", 1800, 0.8), g = ac.createGain();
+        env(g, at, 0.002, 0.4 * k, 0.18); s.connect(f); f.connect(g); out(g, 0.3);
+      },
+      hat(at, k = 1) {
+        const s = noiseSrc(at, at + 0.1), f = filter("highpass", 7500), g = ac.createGain();
+        env(g, at, 0.001, 0.13 * k, 0.045); s.connect(f); f.connect(g); out(g);
+      },
+      bass(at, f0, len) {
+        const o = osc("sawtooth", f0, at, at + len + 0.05), f = filter("lowpass", 900), g = ac.createGain();
+        f.frequency.setValueAtTime(900, at); f.frequency.exponentialRampToValueAtTime(220, at + len);
+        env(g, at, 0.005, 0.22, len); o.connect(f); f.connect(g); out(g);
+      },
+      pad(at, freqs, len, k = 1) {
+        const f = filter("lowpass", 1400), g = ac.createGain();
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(0.05 * k, at + 0.25);
+        g.gain.setValueAtTime(0.05 * k, at + len - 0.2);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + len + 0.6);
+        f.connect(g); out(g, 0.6);
+        for (const fr of freqs) for (const det of [-7, 7]) { const o = osc("sawtooth", fr, at, at + len + 0.7); o.detune.value = det; o.connect(f); }
+      },
+      pluck(at, f0, k = 1) {
+        const o = osc("triangle", f0, at, at + 0.4), g = ac.createGain();
+        env(g, at, 0.002, 0.14 * k, 0.28); o.connect(g); out(g, 0.5);
+      },
+      whoosh(at, dur = 0.45, up = true, k = 1) {
+        const s = noiseSrc(at, at + dur + 0.05), f = filter("bandpass", 300, 1.2), g = ac.createGain();
+        f.frequency.setValueAtTime(up ? 300 : 3500, at); f.frequency.exponentialRampToValueAtTime(up ? 4000 : 250, at + dur);
+        g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.5 * k, at + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+        s.connect(f); f.connect(g); out(g, 0.3);
+      },
+      impact(at, k = 1) {
+        v.kick(at, 1.2 * k);
+        const o = osc("sine", 55, at, at + 1.2), g = ac.createGain();
+        o.frequency.exponentialRampToValueAtTime(30, at + 1); env(g, at, 0.005, 0.6 * k, 1.0); o.connect(g); out(g);
+        const s = noiseSrc(at, at + 0.6), f = filter("lowpass", 2500), g2 = ac.createGain();
+        env(g2, at, 0.002, 0.5 * k, 0.45); s.connect(f); f.connect(g2); out(g2, 0.8);
+      },
+      riser(at, dur) {
+        const s = noiseSrc(at, at + dur + 0.05), f = filter("highpass", 400), g = ac.createGain();
+        f.frequency.setValueAtTime(400, at); f.frequency.exponentialRampToValueAtTime(8000, at + dur);
+        g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.35, at + dur); g.gain.linearRampToValueAtTime(0, at + dur + 0.03);
+        s.connect(f); f.connect(g); out(g, 0.4);
+        const o = osc("sawtooth", 110, at, at + dur + 0.05), f2 = filter("lowpass", 1500), g2 = ac.createGain();
+        o.frequency.exponentialRampToValueAtTime(880, at + dur);
+        g2.gain.setValueAtTime(0.0001, at); g2.gain.exponentialRampToValueAtTime(0.08, at + dur); g2.gain.linearRampToValueAtTime(0, at + dur + 0.03);
+        o.connect(f2); f2.connect(g2); out(g2, 0.4);
+      },
+      blip(at, f0, f1, len = 0.08, k = 1, type = "sine") {
+        const o = osc(type, f0, at, at + len + 0.05), g = ac.createGain();
+        o.frequency.exponentialRampToValueAtTime(f1, at + len); env(g, at, 0.002, 0.2 * k, len); o.connect(g); out(g, 0.3);
+      },
+      tick(at, k = 1) {
+        const s = noiseSrc(at, at + 0.04), f = filter("bandpass", 3200, 3), g = ac.createGain();
+        env(g, at, 0.001, 0.12 * k, 0.02); s.connect(f); f.connect(g); out(g);
+      },
+      ding(at, f0 = 880, k = 1) {
+        for (const [m, a] of [[1, 1], [2.01, 0.4], [3.02, 0.2]]) {
+          const o = osc("sine", f0 * m, at, at + 1.6), g = ac.createGain();
+          env(g, at, 0.003, 0.18 * k * a, 1.4); o.connect(g); out(g, 0.6);
+        }
+      },
+    };
+
+    // ----- Music: A minor, F, C, G, two bars each. -----
+    const CHORDS = [
+      { root: 55, pad: [220, 261.63, 329.63] },
+      { root: 43.65, pad: [174.61, 220, 261.63] },
+      { root: 65.41, pad: [196, 261.63, 329.63] },
+      { root: 49, pad: [196, 246.94, 293.66] },
+    ];
+    // The film's sections: a heartbeat intro, a quiet break before "fair?", the full beat,
+    // a tense hold before the "Too low" stamp, then the full beat until the logo.
+    function step(n, at) {
+      const tn = n * STEP, bar = Math.floor(n / 16), pos = n % 16, c = CHORDS[Math.floor(bar / 2) % 4];
+      const sec = tn < 7 ? "intro" : tn < 12 ? "break" : tn < 50 ? "drive" : tn < 55.6 ? "hold" : tn < 68 ? "drive" : "none";
+      if (sec === "none") return;
+      if (pos === 0) v.pad(at, c.pad, 16 * STEP, sec === "break" ? 0.6 : 1);
+      if (sec === "intro") {
+        if (pos === 0 || pos === 8) v.kick(at, 0.55);
+        if (pos === 2 || pos === 10) v.kick(at, 0.3);
+        return;
+      }
+      if (sec === "break") return;
+      if (sec === "hold") { if (pos % 4 === 0) v.kick(at, 0.6); if (pos % 2 === 0) v.tick(at, 0.5); return; }
+      if (pos % 4 === 0) v.kick(at);
+      if (pos === 4 || pos === 12) v.snare(at);
+      if ((tn >= 42 && tn < 50) || pos % 2 === 0) v.hat(at, pos % 4 === 2 ? 1 : 0.6);
+      if (pos % 2 === 0) v.bass(at, c.root * (pos % 4 === 2 ? 2 : 1), STEP * 1.8);
+      if ((tn >= 30 && tn < 50) || tn >= 61) v.pluck(at, c.pad[[0, 1, 2, 1][pos % 4]] * (pos >= 8 ? 2 : 1), 0.8);
+    }
+
+    // ----- Sound effects, at film times. S[i] = when scene i starts. -----
+    const events = [];
+    const add = (time, fn) => events.push({ time, fn });
+    const typing = (start, chars) => { for (let i = 0; i < chars; i += 2) add(start + i * 0.028, (at) => v.tick(at, 0.6)); };
+    const S = scenes.map((sc) => sc.start);
+    // 1. The offer
+    add(S[0] + 0.2, (at) => v.whoosh(at, 1.1, true, 0.4));
+    add(S[0] + 1.1, (at) => v.blip(at, 300, 900, 0.25, 0.8));
+    add(S[0] + 1.6, (at) => v.whoosh(at, 0.45, false, 1));
+    add(S[0] + 2.05, (at) => v.impact(at));
+    typing(S[0] + 2.8, 41);
+    // 2. Is that fair?
+    add(S[0] + 5.6, (at) => v.riser(at, 2.05));
+    add(S[1] + 0.25, (at) => v.kick(at, 0.9));
+    add(S[1] + 0.7, (at) => v.impact(at, 1.2));
+    typing(S[1] + 1.8, 38);
+    // 3. Real prices: sparkles as the dots land
+    for (let i = 0; i < 70; i++) add(S[2] + 0.8 + (i / 70) * 4.2, (at) => v.blip(at, 1800 + ((i * 131) % 1200), 2600, 0.04, 0.35));
+    add(S[2] + 5.4, (at) => v.ding(at, 660, 0.8));
+    typing(S[2] + 5.8, 43);
+    // 4. Phone to numbers: one pop per number
+    add(S[3] + 0.7, (at) => v.whoosh(at, 0.5, false, 0.6));
+    for (let i = 0; i < 16; i++) add(S[3] + 1.45 + i * 0.16, (at) => v.blip(at, 500 + i * 45, 900 + i * 60, 0.07, 0.8));
+    add(S[3] + 4.6, (at) => v.whoosh(at, 0.4, true, 0.4));
+    typing(S[3] + 5.3, 31);
+    // 5. Two methods: a jump and a landing, then slowing steps
+    add(S[4] + 0.8, (at) => v.whoosh(at, 1.0, true, 0.4));
+    add(S[4] + 2.6, (at) => v.blip(at, 300, 1200, 0.25, 1, "triangle"));
+    add(S[4] + 2.85, (at) => v.blip(at, 1200, 300, 0.25, 1, "triangle"));
+    add(S[4] + 3.1, (at) => v.ding(at, 880));
+    for (let k = 1; k <= 40; k++) add(S[4] + 2.6 + (6 * k) / 40, (at) => v.blip(at, 900 - k * 12, 880 - k * 12, 0.03, 0.5, "square"));
+    add(S[4] + 8.6, (at) => v.ding(at, 880));
+    add(S[4] + 9.0, (at) => { v.impact(at, 0.7); v.ding(at, 1318.5, 0.8); });
+    // 6. The test
+    add(S[5] + 0.3, (at) => v.whoosh(at, 1.6, true, 0.5));
+    add(S[5] + 2.6, (at) => v.riser(at, 2.4));
+    for (let k = 0; k < 24; k++) add(S[5] + 5.2 + k * 0.05, (at) => v.tick(at, 0.8));
+    add(S[5] + 6.4, (at) => v.ding(at, 1046.5));
+    // 7. The answer: count up, the offer drops, the stamp lands
+    for (let k = 0; k < 40; k++) add(S[6] + 0.6 + k * 0.05, (at) => v.tick(at, 0.7));
+    add(S[6] + 2.6, (at) => v.ding(at, 784));
+    add(S[6] + 3.0, (at) => v.whoosh(at, 0.6, true, 0.5));
+    add(S[6] + 4.2, (at) => v.whoosh(at, 0.5, false, 0.8));
+    add(S[6] + 4.7, (at) => v.kick(at, 1));
+    add(S[6] + 5.0, (at) => v.riser(at, 0.75));
+    add(S[6] + 5.75, (at) => v.impact(at, 1.3));
+    typing(S[6] + 7.4, 25);
+    // 8. The gap
+    add(S[7] + 0.3, (at) => v.whoosh(at, 0.9, true, 0.6));
+    add(S[7] + 0.8, (at) => v.whoosh(at, 1.1, true, 0.7));
+    add(S[7] + 2.2, (at) => v.blip(at, 400, 800, 0.2, 1));
+    for (let k = 0; k < 28; k++) add(S[7] + 2.4 + k * 0.05, (at) => v.tick(at, 0.7));
+    add(S[7] + 3.8, (at) => v.ding(at, 987.8));
+    typing(S[7] + 4.0, 43);
+    // 9. Logo: a big final chord
+    add(S[8] + 0.05, (at) => { v.impact(at, 0.9); v.pad(at, [220, 261.63, 329.63, 493.88], 5.5, 2.2); v.bass(at, 55, 3); });
+    [0.6, 0.8, 1.0].forEach((tt, k) => add(S[8] + tt, (at) => v.blip(at, 600 + k * 200, 1200 + k * 300, 0.1, 0.9)));
+    add(S[8] + 1.2, (at) => v.ding(at, 880, 1.2));
+    add(S[8] + 2.6, (at) => v.ding(at, 1318.5, 0.8));
+    events.sort((a, b) => a.time - b.time);
+
+    // ----- Keeping sound in step with the film clock -----
+    let nextEv = 0, nextStep = 0;
+    function sync(t) {
+      freshBus();
+      nextEv = events.findIndex((e) => e.time >= t);
+      if (nextEv < 0) nextEv = events.length;
+      nextStep = Math.ceil(t / STEP - 1e-6);
+    }
+    function update(t, end) {
+      if (!ac || !on) return;
+      const ahead = 0.15, now = ac.currentTime;
+      while (nextEv < events.length && events[nextEv].time < t + ahead) { const e = events[nextEv++]; e.fn(now + Math.max(0, e.time - t)); }
+      while (nextStep * STEP < Math.min(t + ahead, end)) { step(nextStep, now + Math.max(0, nextStep * STEP - t)); nextStep++; }
+    }
+    return {
+      start(t) { init(); ac.resume(); sync(t); },
+      pause() { if (ac) ac.suspend(); },
+      sync(t) { if (ac) sync(t); },
+      update,
+      toggle(t) {
+        on = !on;
+        if (ac) { master.gain.setTargetAtTime(on ? 0.7 : 0, ac.currentTime, 0.02); if (on) sync(t); }
+        return on;
+      },
+    };
+  })();
+
   // ---------- Playback ----------
   let t = 0, playing = false, loop = false, lastNow = 0;
   const $ = (id) => document.getElementById(id);
@@ -548,24 +781,28 @@
     if (playing) {
       t += Math.min(0.1, (now - lastNow) / 1000);
       if (t >= total) {
-        if (loop) t = 0;
-        else { t = total - 0.001; playing = false; }
+        if (loop) { t = 0; Sound.sync(0); }
+        else { t = total - 0.001; playing = false; } // the last chord rings out
       }
+      if (playing) Sound.update(t, total);
     }
     lastNow = now;
     render(t);
     ui();
     requestAnimationFrame(frame);
   }
-  function play() { if (t >= total - 0.01) t = 0; playing = true; lastNow = performance.now(); }
-  function toggle() { playing ? (playing = false) : play(); }
-  function seek(x) { t = clamp(x, 0, total - 0.001); }
+  function play() { if (t >= total - 0.01) t = 0; Sound.start(t); playing = true; lastNow = performance.now(); }
+  function pause() { playing = false; Sound.pause(); }
+  function toggle() { playing ? pause() : play(); }
+  function seek(x) { t = clamp(x, 0, total - 0.001); Sound.sync(t); }
+  function toggleSound() { const on = Sound.toggle(t); $("sound").setAttribute("aria-pressed", on); $("sound").textContent = on ? "Sound on" : "Sound off"; }
   function fullscreen() { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); }
 
   $("play-big").addEventListener("click", () => { $("start").hidden = true; t = 0; play(); });
   $("toggle").addEventListener("click", toggle);
   $("restart").addEventListener("click", () => { t = 0; play(); });
   $("full").addEventListener("click", fullscreen);
+  $("sound").addEventListener("click", toggleSound);
   $("loop").addEventListener("click", () => { loop = !loop; $("loop").setAttribute("aria-pressed", loop); });
   $("track").addEventListener("click", (e) => { const r = e.currentTarget.getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * total); });
   document.addEventListener("keydown", (e) => {
@@ -575,6 +812,7 @@
     else if (k === "r") { t = 0; play(); }
     else if (k === "f") fullscreen();
     else if (k === "l") $("loop").click();
+    else if (k === "m") toggleSound();
     else if (e.key === "ArrowRight") seek(t + 5);
     else if (e.key === "ArrowLeft") seek(t - 5);
   });
